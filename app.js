@@ -143,7 +143,7 @@ function applyData(d, fromCache) {
   if (d.profile) S.profile = d.profile;
   S.role = d.role || null; S.active = !!d.active;
   S.leads.forEach((x) => S.known.add(x.id));
-  newOnes.forEach((x) => notify(`🔔 Novo lead: ${x.nome}`, `Classe ${x.classe} · ${x.segmento || "respondendo o quiz…"}`));
+  newOnes.filter((x) => !quiet(x)).forEach((x) => notify(`🔔 Novo lead: ${x.nome}`, `Classe ${x.classe} · ${x.segmento || "respondendo o quiz…"}`));
 }
 let loading = null;
 async function loadAll(silent) {
@@ -162,6 +162,15 @@ async function loadAll(silent) {
 }
 
 let rtChannel = null;
+function isFixo(w) { const d = String(w || "").replace(/^55/, ""); return d.length === 10 && /[2-5]/.test(d[2]); }
+function srcTags(l) {
+  let h = "";
+  if (l.origem === "whatsapp") h += `<span class="tag wa">LEAD WHATSAPP</span>`;
+  if (l.origem === "prospeccao") h += `<span class="tag pros">PROSPECÇÃO</span>`;
+  if (l.origem === "prospeccao" && isFixo(l.whatsapp)) h += `<span class="tag fixo">📞 FIXO · ligar</span>`;
+  return h;
+}
+function quiet(n) { return n.origem === "prospeccao" || n.status === "lista_fria"; }
 function subscribe() {
   if (rtChannel) sb.removeChannel(rtChannel);
   rtChannel = sb.channel("my7crm")
@@ -171,7 +180,7 @@ function subscribe() {
       const old = S.leads.find((x) => x.id === n.id);
       if (!old) {
         S.leads.unshift(n); S.known.add(n.id);
-        notify(`🔔 Novo lead: ${n.nome}`, `Classe ${n.classe} · ${n.completo ? "quiz completo" : "ainda respondendo o quiz…"}`);
+        if (!quiet(n)) notify(`🔔 Novo lead: ${n.nome}`, `Classe ${n.classe} · ${n.completo ? "quiz completo" : "ainda respondendo o quiz…"}`);
       } else {
         if (!old.completo && n.completo) notify(`✅ ${n.nome} completou o quiz`, `Classe ${n.classe} · score ${n.score} · ${n.faturamento || ""}`);
         Object.assign(old, n);
@@ -465,8 +474,8 @@ function leadCard(l) {
   const acts = atvOf(l.id), c = counts(acts), cad = cadActive(l, acts) ? Math.min(cadDay(l), 6) : null;
   const resp = l.responsavel_id ? `${AV.svg(prof(l.responsavel_id) && prof(l.responsavel_id).avatar, 20)} ${esc(first(profName(l.responsavel_id)))}` : `<button class="btn sm" data-stop data-assume="${esc(l.id)}">Assumir lead</button>`;
   return `<div class="lc ${isLate(l) ? "late" : ""}" draggable="true" data-drag="${esc(l.id)}" data-lead="${esc(l.id)}" role="button" tabindex="0">
-    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="nm">${esc(l.nome)}</span>${clBadge(l)}</div>${l.origem === "whatsapp" ? `<span class="tag wa">LEAD WHATSAPP</span>` : ""}
-    <div class="meta"><span>${esc(l.segmento || "—")}</span><span>${esc(l.faturamento || "")}</span>${l.completo ? "" : `<span class="tag">Incompleto · P${l.ultima_etapa}</span>`}</div>
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="nm">${esc(l.nome)}</span>${clBadge(l)}</div>${srcTags(l)}
+    <div class="meta"><span>${esc(l.segmento || "—")}</span><span>${esc(l.faturamento || "")}</span>${l.completo || l.origem === "prospeccao" ? "" : `<span class="tag">Incompleto · P${l.ultima_etapa}</span>`}</div>
     <div class="meta"><span>⏱ No funil há ${since(ts(l.created_at))}</span><span>Nesta etapa há ${since(ts(l.status_alterado_em || l.created_at))}</span></div>
     ${l.status === "reuniao" && l.reuniao_em ? `<div class="meta"><span class="tag g">📅 ${esc(fmt(l.reuniao_em))}</span>${l.sdr_id ? `<span>SDR: ${esc(first(profName(l.sdr_id)))}</span>` : ""}</div>` : ""}
     ${l.status === "fechado" && l.valor_fechado ? `<div class="meta"><span class="tag g">🏆 ${esc(brl(l.valor_fechado))}</span></div>` : ""}
@@ -505,8 +514,8 @@ binders.funil = () => {
 /* ================= LISTA FRIA ================= */
 function vFria() {
   const L = S.leads.filter((l) => l.status === "lista_fria").sort((a, b) => classRank[a.classe] - classRank[b.classe] || ts(b.status_alterado_em) - ts(a.status_alterado_em));
-  return `<h1>🧊 Lista fria</h1><p class="muted">Leads que passaram pelos 5 dias de cadência sem nenhum contato (sem ligação atendida nem resposta). Reative quando quiser tentar de novo.</p>
-  <section class="card">${L.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Lead</th><th>Classe</th><th>Segmento</th><th>Faturamento</th><th class="n">Tentativas</th><th>Responsável</th><th>Na lista desde</th><th></th></tr></thead><tbody>${L.map((l) => { const c = counts(atvOf(l.id)); return `<tr class="click" data-lead="${esc(l.id)}"><td><b>${esc(l.nome)}</b></td><td>${clBadge(l)}</td><td>${esc(l.segmento || "—")}</td><td>${esc(l.faturamento || "—")}</td><td class="n">📞 ${c.lig} · 💬 ${c.wpp}</td><td>${esc(profName(l.responsavel_id))}</td><td>${fmt(l.status_alterado_em)}</td><td><button class="btn sm" data-stop data-react="${esc(l.id)}">Reativar</button></td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">A lista fria está vazia 😊</div>`}</section>`;
+  return `<h1>🧊 Lista fria</h1><p class="muted">Leads que passaram pelos 5 dias de cadência sem nenhum contato (sem ligação atendida nem resposta). Reative quando quiser tentar de novo. Listas de prospecção importadas também ficam aqui (etiqueta PROSPECÇÃO): reative um contato para ele entrar no funil e na cadência.</p>
+  <section class="card">${L.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Lead</th><th>Classe</th><th>Segmento</th><th>Faturamento</th><th class="n">Tentativas</th><th>Responsável</th><th>Na lista desde</th><th></th></tr></thead><tbody>${L.map((l) => { const c = counts(atvOf(l.id)); return `<tr class="click" data-lead="${esc(l.id)}"><td><b>${esc(l.nome)}</b><div class="row" style="margin-top:4px">${srcTags(l)}</div></td><td>${clBadge(l)}</td><td>${esc(l.segmento || "—")}</td><td>${esc(l.faturamento || "—")}</td><td class="n">📞 ${c.lig} · 💬 ${c.wpp}</td><td>${esc(profName(l.responsavel_id))}</td><td>${fmt(l.status_alterado_em)}</td><td><button class="btn sm" data-stop data-react="${esc(l.id)}">Reativar</button></td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">A lista fria está vazia 😊</div>`}</section>`;
 }
 binders.fria = () => document.querySelectorAll("[data-react]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); reactivate(b.dataset.react); }));
 
@@ -672,7 +681,7 @@ function renderDrawer() {
   const oldPane = $("#drawer .pane"), paneY = oldPane && oldPane.dataset.lead === l.id ? oldPane.scrollTop : 0;
   const cadHtml = `<div class="cad">${[1, 2, 3, 4, 5].map((d) => `<div class="${active && d === day ? "today" : d < day ? "past" : ""}"><b>D${d}${active && d === day ? " · hoje" : ""}</b>${CAD[d].map(([t, lb]) => `${cadDone(l, acts, d, t) ? "✅" : active && d < day ? "⚠️" : "⬜"} ${esc(lb)}`).join("<br>")}</div>`).join("")}</div>`;
   $("#drawer").innerHTML = `<div class="pane" data-lead-pane="1" data-lead="${esc(l.id)}" role="dialog" aria-modal="true" aria-label="Lead ${esc(l.nome)}">
-    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div><h1 style="font-size:26px">${esc(l.nome)}</h1><div class="row" style="margin-top:6px">${clBadge(l)}${l.origem === "whatsapp" ? `<span class="tag wa">LEAD WHATSAPP</span>` : ""}<span class="tag">${esc(CLASSE_TXT[l.classe] || "")}</span>${l.completo ? "" : `<span class="tag">Incompleto — parou na pergunta ${l.ultima_etapa}</span>`}</div></div><button class="btn sm ghost" id="dx" aria-label="Fechar">✕</button></div>
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div><h1 style="font-size:26px">${esc(l.nome)}</h1><div class="row" style="margin-top:6px">${clBadge(l)}${srcTags(l)}<span class="tag">${esc(CLASSE_TXT[l.classe] || "")}</span>${l.completo ? "" : `<span class="tag">Incompleto — parou na pergunta ${l.ultima_etapa}</span>`}</div></div><button class="btn sm ghost" id="dx" aria-label="Fechar">✕</button></div>
     <div class="row" style="margin-top:14px"><a class="btn wa" href="${esc(waLink(l.whatsapp))}" target="_blank" rel="noopener">💬 ${esc(phoneFmt(l.whatsapp))}</a>${l.instagram ? `<a class="btn" href="https://instagram.com/${encodeURIComponent(l.instagram)}" target="_blank" rel="noopener">📸 @${esc(l.instagram)}</a>` : ""}</div>
     <div class="counters" style="margin-top:14px"><span><b>${since(ts(l.created_at))}</b><br>no funil</span><span><b>${since(ts(l.status_alterado_em || l.created_at))}</b><br>nesta etapa</span><span><b>${c.lig}</b><br>ligações</span><span><b>${c.wpp}</b><br>mensagens</span><span><b>${c.tot}</b><br>tentativas</span></div>
     <div class="sec"><div class="row"><div style="flex:1;min-width:160px"><label for="d-st">Etapa</label><select id="d-st">${STATUS_ALL.map(([k, lb]) => `<option value="${k}" ${l.status === k ? "selected" : ""}>${lb}</option>`).join("")}</select></div>
