@@ -226,3 +226,18 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--card2)}
 .tips[open] summary{color:inherit;border-bottom:1px solid var(--line)}
 .tips ul{margin:0;padding:10px 14px 12px 32px;line-height:1.55}
 .tips li{margin:3px 0}
+.rules{list-style:none!important;padding:10px 14px 12px!important}
+.rules li{display:flex;gap:8px;align-items:flex-start;margin:5px 0}
+.rules li>span:first-child{flex:0 0 20px;text-align:center}
+.rules.mini{padding:6px 0 0!important;font-size:12.5px;color:var(--mute)}
+.sec .tips{margin-top:10px}
+.wacheck{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0 4px;background:rgba(34,197,94,.05)}
+.wacheck.over{border-color:#7f1d1d;background:rgba(239,68,68,.08)}
+.wachip{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mute);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:5px 10px;margin-right:8px;white-space:nowrap}
+.wachip:hover{color:inherit}
+@media (max-width:900px){.wachip span{display:none}.wachip{padding:5px 8px}}
+.wachat{max-height:320px;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:4px 2px}
+.wm{max-width:82%;padding:7px 10px;border-radius:12px;font-size:13.5px;line-height:1.4;white-space:pre-wrap;word-wrap:break-word}
+.wm span{display:block;font-size:10.5px;opacity:.6;margin-top:3px;text-align:right}
+.wm.in{align-self:flex-start;background:#1c2420;border:1px solid var(--line)}
+.wm.out{align-self:flex-end;background:#0f3d24;border:1px solid #14532d}

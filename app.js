@@ -32,9 +32,9 @@ const TIPOS = {
   email: { lb: "E-mail", ic: "✉️", res: [] },
   nota: { lb: "Nota", ic: "📝", res: [] },
 };
-const resLabel = (t, r) => ((TIPOS[t] && TIPOS[t].res.find((x) => x[0] === r)) || [r, r || ""])[1];
+const resLabel = (t, r) => (r === "respondeu_whatsapp" ? "Respondeu no WhatsApp" : ((TIPOS[t] && TIPOS[t].res.find((x) => x[0] === r)) || [r, r || ""])[1]);
 const CAD = {
-  1: [["ligacao", "Ligação"], ["whatsapp", "WhatsApp de apresentação"]],
+  1: [["ligacao", "Ligação (primeiro)"], ["whatsapp", "WhatsApp pós-ligação"]],
   2: [["whatsapp", "WhatsApp de follow-up"]],
   3: [["ligacao", "Ligação"], ["whatsapp", "WhatsApp"]],
   4: [["whatsapp", "WhatsApp com case/conteúdo"]],
@@ -45,7 +45,7 @@ const CLASSE_TXT = { A: "Prioridade máxima", B: "Boa oportunidade", C: "Nutrir"
 /* ================= ESTADO ================= */
 const S = {
   session: null, me: null, profile: null, role: null, active: false,
-  leads: [], atv: [], profiles: [], team: [], closers: [], ganhos: [], contratos: [], ads: [], integ: null, alertas: [],
+  leads: [], atv: [], profiles: [], team: [], closers: [], ganhos: [], contratos: [], ads: [], integ: null, alertas: [], wa: null, waMsgs: {},
   period: "7d", view: "painel", drawer: null, known: new Set(), loaded: false,
   filters: { q: "", classe: "", status: "", comp: "", resp: "", sort: "recentes" },
   boardMine: false, boardClasse: "", unseen: 0,
@@ -154,6 +154,7 @@ async function loadAll(silent) {
     S.lastLoad = Date.now(); S.loadMs = Math.round(performance.now() - t0);
     if (error) { if (!silent) toast("Não consegui carregar os leads", error.message); return false; }
     applyData(data, false);
+    sb.from("wa_conexao").select("*").maybeSingle().then(({ data: w }) => { if (w) { const ch = !S.wa || S.wa.status !== w.status; S.wa = w; if (ch) schedule(); } });
     try { sessionStorage.setItem(cacheKey(), JSON.stringify(data)); } catch {}
     S.loaded = true;
     return true;
@@ -191,9 +192,14 @@ function subscribe() {
       const n = pl.new; if (!n || !n.id) return;
       const old = S.alertas.find((a) => a.id === n.id);
       if (old) Object.assign(old, n);
-      else { S.alertas.unshift(n); if (n.status === "aberto") notifyWA(n); }
+      else { S.alertas.unshift(n); if (n.status === "aberto" && (!n.lead_id || S.leads.some((l) => l.id === n.lead_id))) notifyWA(n); }
       schedule();
     })
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "wa_mensagens" }, (pl) => {
+      const m = pl.new; if (!m || !m.lead_id) return;
+      const arr = S.waMsgs[m.lead_id]; if (arr && !arr.some((x) => x.id === m.id)) { arr.push(m); if (S.drawer === m.lead_id) paintWa(m.lead_id); }
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "wa_conexao" }, (pl) => { if (pl.new && pl.new.id) { S.wa = pl.new; schedule(); } })
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "ganhos" }, (pl) => {
       if (pl.new && isAdmin() && !S.ganhos.some((g) => g.id === pl.new.id)) { S.ganhos.unshift(pl.new); notify(`🏆 Novo ganho: ${pl.new.cliente_nome}`, brl(pl.new.valor)); schedule(); }
     })
@@ -323,7 +329,7 @@ function shell(inner) {
     <button type="button" id="lo2"><span class="ic">↩</span>Sair</button></div></div>` : ""}`;
   return `${bnav}<header class="top"><div class="in">
     <div class="logo">MY7<span>.</span></div>
-    <nav class="nav">${nav}</nav><div class="spacer"></div>
+    <nav class="nav">${nav}</nav><div class="spacer"></div>${waChip()}
     <button class="btn sm ghost" id="alt" title="Som e notificações de novos leads">${S.alerts ? "🔔 Alertas ligados" : "🔕 Ativar alertas"}</button>
     <a href="#avatar" class="me" title="Meu avatar">${AV.svg(S.profile.avatar, 36)}</a>
     <button class="btn sm ghost" id="lo">Sair</button>
@@ -369,6 +375,12 @@ function bindShell() {
     a.status = "dispensado"; render();
     const { error } = await sb.rpc("fechar_alerta", { p_alerta: a.id, p_status: "dispensado" });
     if (error) { a.status = "aberto"; render(); toast("Não consegui dispensar", error.message); }
+  }));
+  document.querySelectorAll("[data-alopen]").forEach((b) => (b.onclick = async () => {
+    const a = S.alertas.find((x) => x.id === b.dataset.alopen); if (!a) return;
+    a.status = "atendido"; if (S.leads.some((l) => l.id === a.lead_id)) openLead(a.lead_id); else render();
+    const { error } = await sb.rpc("fechar_alerta", { p_alerta: a.id, p_status: "atendido" });
+    if (error) toast("Não consegui marcar o aviso", error.message);
   }));
   document.querySelectorAll("[data-novolead]").forEach((b) => (b.onclick = () => novoLeadModal(null)));
 }
@@ -512,19 +524,24 @@ binders.funil = () => {
 };
 
 /* ================= LISTA FRIA ================= */
+const WA_RULES = [
+  ["📞", "<b>Ligue primeiro</b> e mande WhatsApp depois (\"conforme falamos agora há pouco…\"). Quem já falou com você quase nunca denuncia."],
+  ["🔢", "<b>15 a 20 mensagens novas por dia</b>, no máximo."],
+  ["✍️", "<b>Cada mensagem diferente</b>, com o nome da empresa ou a cidade, terminando com uma pergunta simples. Nada de copiar e colar o mesmo texto."],
+  ["🚫", "<b>Sem link e sem áudio</b> na primeira mensagem."],
+  ["✋", "Se a pessoa disser que <b>não tem interesse, para ali</b>."],
+  ["📱", "O ideal é usar um <b>chip separado</b> para prospecção, e não o número que roda nos anúncios."],
+];
+const WA_LIMIT = 20;
+function waRules(id, title) {
+  let op = false; try { op = localStorage.getItem("my7-tips-" + id) === "1"; } catch (e) {}
+  return `<details class="tips" data-tips="${id}"${op ? " open" : ""}><summary>${title || "💡 Regras de WhatsApp da cadência"}</summary><ul class="rules">${WA_RULES.map(([i, t]) => `<li><span>${i}</span><span>${t}</span></li>`).join("")}</ul></details>`;
+}
+function bindTips() { document.querySelectorAll("[data-tips]").forEach((t) => (t.ontoggle = () => { try { localStorage.setItem("my7-tips-" + t.dataset.tips, t.open ? "1" : "0"); } catch (e) {} })); }
+function waHojeMeu() { const d = todaySP(); return S.atv.filter((a) => a.tipo === "whatsapp" && a.user_id === (S.me && S.me.id) && new Date(ts(a.created_at) - 3 * H).toISOString().slice(0, 10) === d).length; }
 function prosTips() {
   if (!S.leads.some((l) => l.origem === "prospeccao")) return "";
-  let op = false; try { op = localStorage.getItem("my7-tips-pros") === "1"; } catch (e) {}
-  return `<details class="tips" id="tipsPros"${op ? " open" : ""}><summary>💡 Prospecção sem perder o número do WhatsApp</summary>
-  <ul>
-    <li><b>Ligue primeiro</b> e só depois mande WhatsApp ("conforme falamos agora há pouco…"). Quem já falou com você quase nunca denuncia.</li>
-    <li><b>Fixo</b> (etiqueta 📞 FIXO): é só ligação.</li>
-    <li>No máximo <b>15 a 20 mensagens novas por dia</b>.</li>
-    <li><b>Cada mensagem diferente</b>: cite o nome do auto center ou a cidade e termine com uma pergunta simples. Nada de copiar e colar.</li>
-    <li><b>Sem link e sem áudio</b> na primeira mensagem.</li>
-    <li>Disse que não tem interesse? <b>Pare ali</b> e marque como perdido.</li>
-    <li>O ideal é prospectar com um <b>chip separado</b>, não com o número dos anúncios.</li>
-  </ul></details>`;
+  return waRules("pros", "💡 Prospecção sem perder o número do WhatsApp");
 }
 function vFria() {
   const L = S.leads.filter((l) => l.status === "lista_fria").sort((a, b) => classRank[a.classe] - classRank[b.classe] || ts(b.status_alterado_em) - ts(a.status_alterado_em));
@@ -532,7 +549,7 @@ function vFria() {
   ${prosTips()}
   <section class="card">${L.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Lead</th><th>Classe</th><th>Segmento</th><th>Faturamento</th><th class="n">Tentativas</th><th>Responsável</th><th>Na lista desde</th><th></th></tr></thead><tbody>${L.map((l) => { const c = counts(atvOf(l.id)); return `<tr class="click" data-lead="${esc(l.id)}"><td><b>${esc(l.nome)}</b><div class="row" style="margin-top:4px">${srcTags(l)}</div></td><td>${clBadge(l)}</td><td>${esc(l.segmento || "—")}</td><td>${esc(l.faturamento || "—")}</td><td class="n">📞 ${c.lig} · 💬 ${c.wpp}</td><td>${esc(profName(l.responsavel_id))}</td><td>${fmt(l.status_alterado_em)}</td><td><button class="btn sm" data-stop data-react="${esc(l.id)}">Reativar</button></td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">A lista fria está vazia 😊</div>`}</section>`;
 }
-binders.fria = () => { const t = document.getElementById("tipsPros"); if (t) t.ontoggle = () => { try { localStorage.setItem("my7-tips-pros", t.open ? "1" : "0"); } catch (e) {} }; bindFria(); };
+binders.fria = () => { bindTips(); bindFria(); };
 const bindFria = () => document.querySelectorAll("[data-react]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); reactivate(b.dataset.react); }));
 
 /* ================= LEADS (LISTA) ================= */
@@ -587,10 +604,12 @@ function vEquipe() {
       : t.papel === "admin" ? "" : `<span class="row" style="flex-wrap:nowrap"><button class="btn sm" data-papel="${esc(t.id)}" data-p="${t.papel === "sdr" ? "closer" : "sdr"}">Virar ${t.papel === "sdr" ? "Closer" : "SDR"}</button><button class="btn sm" data-ativo="${esc(t.id)}" data-v="${t.ativo ? "0" : "1"}">${t.ativo ? "Desativar" : "Reativar"}</button></span>`;
     return `<tr><td><span class="row" style="flex-wrap:nowrap">${AV.svg(pr && pr.avatar, 28)}<b>${esc(t.nome)}</b></span></td><td>${esc(t.email)}</td><td>${papel}</td><td>${t.papel === "pendente" ? `<span class="tag red">pendente</span>` : t.ativo ? `<span class="tag g">ativo</span>` : `<span class="tag">desativado</span>`}</td><td>${fmt(t.created_at)}</td><td>${btns}</td></tr>`;
   }).join("")}</tbody></table></div>` : `<div class="empty">Carregando…</div>`}</section>
+  ${waCard()}
   <section class="card" style="margin-top:14px"><h2>Desempenho no período</h2>${teamTable(p0)}
   <p class="tiny dim">Ações = ligações + mensagens + respostas + reuniões + e-mails (notas contam à parte). Contato = leads com ligação atendida ou resposta ÷ leads trabalhados. Speed to lead = mediana do tempo entre o lead chegar e o 1º contato.</p></section>`;
 }
 binders.equipe = () => {
+  if ($("#wa-url-ok")) $("#wa-url-ok").onclick = async () => { const v = $("#wa-url").value.trim(); const { error } = await sb.rpc("wa_set_painel", { p_url: v }); if (error) toast("Não salvei", error.message); else { if (S.wa) S.wa.painel_url = v; toast("✅ Endereço salvo"); render(); } };
   document.querySelectorAll("[data-papel]").forEach((b) => (b.onclick = async () => { const t = S.team.find((x) => x.id === b.dataset.papel), was = t && t.papel; if (t) { t.papel = b.dataset.p; t.ativo = true; } render(); const { error } = await sb.rpc("definir_papel", { p_user: b.dataset.papel, p_papel: b.dataset.p }); if (error) { toast("Não deu certo", error.message); loadAll(true).then(schedule); } else { toast(was === "pendente" ? "✅ Acesso aprovado" : "✅ Papel alterado", `${t ? t.nome : ""} agora é ${b.dataset.p === "sdr" ? "SDR" : "Closer"}.`); loadAll(true).then(schedule); } }));
   document.querySelectorAll("[data-ativo]").forEach((b) => (b.onclick = async () => { const v = b.dataset.v === "1", t = S.team.find((x) => x.id === b.dataset.ativo); if (t) t.ativo = v; const p = prof(b.dataset.ativo); if (p) p.ativo = v; render(); const { error } = await sb.rpc("definir_ativo", { p_user: b.dataset.ativo, p_ativo: v }); if (error) { toast("Não deu certo", error.message); loadAll(true).then(schedule); } }));
 };
@@ -707,13 +726,14 @@ function renderDrawer() {
       <button class="btn" data-act="resposta_lead">✅ Lead respondeu</button><button class="btn" data-act="reuniao_agendada">📅 Reunião agendada → closer</button>
       <button class="btn" data-act="nota">📝 Nota</button><button class="btn" data-act="email">✉️ E-mail</button></div></div>
     ${l.mensagem_sugerida ? `<div class="sec"><h2>💡 Mensagem sugerida</h2><div class="msg" id="d-msg">${esc(l.mensagem_sugerida)}</div><div class="row" style="margin-top:8px"><button class="btn sm" id="d-copy">Copiar</button><a class="btn sm wa" id="d-send" href="${esc(waLink(l.whatsapp, l.mensagem_sugerida))}" target="_blank" rel="noopener">Enviar no WhatsApp</a><span class="tiny dim">Gerada em ${fmt(l.mensagem_gerada_em)}</span></div><div id="d-after"></div></div>` : ""}
-    <div class="sec"><h2>Cadência de 5 dias</h2>${active ? (day > 5 ? `<p class="small" style="color:#fca5a5">Cadência vencida sem contato — o lead vai para a lista fria automaticamente.</p>` : "") : `<p class="small muted">${hadContact(l, acts) ? "✅ Cadência encerrada: o lead já respondeu." : "Cadência pausada nesta etapa."}</p>`}${cadHtml}</div>
+    <div class="sec"><h2>Cadência de 5 dias</h2>${active ? (day > 5 ? `<p class="small" style="color:#fca5a5">Cadência vencida sem contato — o lead vai para a lista fria automaticamente.</p>` : "") : `<p class="small muted">${hadContact(l, acts) ? "✅ Cadência encerrada: o lead já respondeu." : "Cadência pausada nesta etapa."}</p>`}${cadHtml}${waRules("cad")}</div>
+    <div class="sec"><h2>💬 Conversa no WhatsApp</h2><div id="d-wa" class="wachat">${S.waMsgs[l.id] ? "" : `<div class="tiny dim">Carregando…</div>`}</div></div>
     <div class="sec"><h2>Anotações</h2><textarea id="d-notas" maxlength="5000" placeholder="Contexto do lead, dores, objeções…">${esc(l.notas || "")}</textarea><div class="tiny dim" id="d-nst">Salva automaticamente ao sair do campo.</div></div>
     <div class="sec"><h2>Histórico</h2>${acts.length ? `<ul class="tl">${acts.map(atvLi).join("")}</ul>` : `<div class="empty">Nenhuma ação registrada ainda.</div>`}</div>
     <div class="sec"><h2>Respostas do quiz</h2><dl class="kv">${l.sdr_id ? `<dt>SDR</dt><dd>${esc(profName(l.sdr_id))}</dd>` : ""}${l.closer_id ? `<dt>Closer</dt><dd>${esc(profName(l.closer_id))}</dd>` : ""}${l.reuniao_em ? `<dt>Reunião</dt><dd>${esc(fmt(l.reuniao_em))}</dd>` : ""}${l.valor_fechado ? `<dt>Valor fechado</dt><dd><b>${esc(brl(l.valor_fechado))}</b></dd>` : ""}<dt>Cargo</dt><dd>${esc(l.cargo || "—")}</dd><dt>Segmento</dt><dd>${esc(l.segmento || "—")}</dd><dt>Faturamento</dt><dd>${esc(l.faturamento || "—")}</dd><dt>Instagram</dt><dd>${l.instagram ? "@" + esc(l.instagram) : "—"}</dd><dt>Chegou em</dt><dd>${fmt(l.created_at)}</dd><dt>1º contato</dt><dd>${l.primeiro_contato_em ? `${fmt(l.primeiro_contato_em)} (${dur(ts(l.primeiro_contato_em) - ts(l.created_at))} depois)` : "—"}</dd><dt>Botão clicado</dt><dd>${esc(l.origem || "—")}</dd><dt>UTM source</dt><dd>${esc(l.utm_source || "—")}</dd><dt>UTM medium</dt><dd>${esc(l.utm_medium || "—")}</dd><dt>UTM campaign</dt><dd>${esc(l.utm_campaign || "—")}</dd><dt>UTM content</dt><dd>${esc(l.utm_content || "—")}</dd><dt>UTM term</dt><dd>${esc(l.utm_term || "—")}</dd></dl></div>
   </div>`;
   const np = $("#drawer .pane"); if (np && paneY) np.scrollTop = paneY;
-  $("#dx").onclick = closeLead;
+  $("#dx").onclick = closeLead; bindTips(); loadWa(l.id);
   $("#drawer").onclick = (e) => { if (e.target.id === "drawer") closeLead(); };
   $("#d-st").onchange = (e) => { setStatus(l.id, e.target.value); e.target.value = l.status; };
   if ($("#d-resp")) $("#d-resp").onchange = async (e) => { const v = e.target.value || null, pv = l.responsavel_id; l.responsavel_id = v; render(); const { error } = await sb.from("leads").update({ responsavel_id: v }).eq("id", l.id); if (error) { l.responsavel_id = pv; render(); toast("Não consegui trocar", error.message); } };
@@ -726,6 +746,13 @@ function renderDrawer() {
 }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (!$("#modal").hidden) $("#modal").hidden = true; else if (!$("#drawer").hidden) closeLead(); } });
 
+function waCheck(l) {
+  const n = waHojeMeu(), over = n >= WA_LIMIT, ligou = atvOf(l.id).some((a) => a.tipo === "ligacao");
+  return `<div class="wacheck${over ? " over" : ""}"><div class="row" style="justify-content:space-between"><b>Antes de enviar</b><span class="tag ${over ? "red" : n >= WA_LIMIT - 5 ? "" : "g"}">Hoje: ${n}/${WA_LIMIT} WhatsApps</span></div>
+  ${over ? `<p class="small" style="color:#fca5a5;margin:6px 0 0">Você já passou de ${WA_LIMIT} mensagens hoje. Para proteger o número, deixe as próximas para amanhã.</p>` : ""}
+  ${!ligou && l.status !== "em_contato" ? `<p class="small" style="color:#fde68a;margin:6px 0 0">📞 Ainda não tem ligação registrada para este lead. O ideal é ligar antes.</p>` : ""}
+  <ul class="rules mini">${WA_RULES.slice(2, 4).map(([i, t]) => `<li><span>${i}</span><span>${t}</span></li>`).join("")}</ul></div>`;
+}
 function actModal(l, tipo) {
   const t = TIPOS[tipo];
   let res = t.res.length ? t.res[0][0] : null;
@@ -734,6 +761,7 @@ function actModal(l, tipo) {
   m.innerHTML = `<form class="box" id="mf"><h2>${t.ic} ${esc(t.lb)} — ${esc(l.nome)}</h2>
     ${t.res.length ? `<div class="opts">${t.res.map(([k, lb], i) => `<button type="button" class="opt ${i === 0 ? "on" : ""}" data-r="${k}">${esc(lb)}</button>`).join("")}</div>` : ""}
     <label for="m-d">${tipo === "reuniao_agendada" ? "Quando?" : "Observação"}</label><textarea id="m-d" maxlength="2000" placeholder="${esc(placeholder)}" ${tipo === "reuniao_agendada" || tipo === "nota" ? "required" : ""}></textarea>
+    ${tipo === "whatsapp" ? waCheck(l) : ""}
     <p class="tiny dim">Dia da cadência: D${Math.max(1, cadDay(l))} · fica registrado com seu nome e horário.</p>
     <div class="row" style="justify-content:flex-end;margin-top:10px"><button type="button" class="btn ghost" id="m-x">Cancelar</button><button class="btn pri" id="m-ok">Registrar</button></div></form>`;
   m.hidden = false;
@@ -747,6 +775,7 @@ function actModal(l, tipo) {
     m.hidden = true;
     addAtv(l.id, tipo, res, txt);
     toast(`${t.ic} ${t.lb} registrada`, l.nome);
+    if (tipo === "resposta_lead" && res === "sem_interesse" && !["fechado", "perdido"].includes(l.status)) { toast("✋ Sem interesse: paramos aqui", "Lead marcado como perdido e a cadência foi encerrada."); }
   };
 }
 
@@ -1091,21 +1120,31 @@ const CARGOS_Q = ["Dono / Sócio", "Diretor / Gerente", "Responsável pelo marke
 const SEGS_Q = ["Prestador de serviços", "Saúde / Clínica / Estética", "Alimentação / Delivery", "Varejo / Loja", "Automotivo", "Outro"];
 const FATS_Q = ["Até R$ 20 mil", "R$ 20 mil a R$ 50 mil", "R$ 50 mil a R$ 100 mil", "R$ 100 mil a R$ 300 mil", "Acima de R$ 300 mil"];
 function notifyWA(a) {
-  notify(`💬 LEAD WHATSAPP`, `${a.quantidade} ${a.quantidade === 1 ? "nova conversa" : "novas conversas"} · ${a.campanha_nome || "anúncio"} — responda em até 5 min!`);
+  notify(`💬 LEAD WHATSAPP`, a.lead_id ? `${a.nome_contato || "Um lead"} respondeu no WhatsApp — responda em até 5 min!` : a.telefone ? `${a.nome_contato || phoneFmt(a.telefone)} começou uma conversa — responda em até 5 min!` : `${a.quantidade} ${a.quantidade === 1 ? "nova conversa" : "novas conversas"} · ${a.campanha_nome || "anúncio"} — responda em até 5 min!`);
   setTimeout(beep, 450); setTimeout(beep, 900);
 }
 function alertBanner() {
-  const A = (S.alertas || []).filter((a) => a.status === "aberto");
+  const A = (S.alertas || []).filter((a) => a.status === "aberto" && (!a.lead_id || S.leads.some((l) => l.id === a.lead_id)));
   if (!A.length) return "";
+  const item = (a) => {
+    const late = Date.now() - ts(a.criado_em) > 5 * 60e3;
+    const quando = `<span class="tiny ${late ? "" : "muted"}" style="${late ? "color:#fca5a5" : ""}">${late ? "⚠️ passou dos 5 min · " : ""}chegou há <span data-since="${ts(a.criado_em)}">${dur(Date.now() - ts(a.criado_em))}</span></span>`;
+    const txt = a.texto ? `<br><span class="small" style="opacity:.9">“${esc(a.texto.length > 140 ? a.texto.slice(0, 140) + "…" : a.texto)}”</span>` : "";
+    let corpo, btn;
+    if (a.lead_id) { corpo = `<b>${esc(a.nome_contato || "Lead")}</b> respondeu no WhatsApp${txt}<br>${quando}`; btn = `<button class="btn sm pri" data-alopen="${esc(a.id)}">Abrir lead</button>`; }
+    else if (a.telefone) { corpo = `<b>${esc(a.nome_contato || "Contato novo")}</b> · ${esc(phoneFmt(a.telefone))} começou uma conversa${txt}<br>${quando}`; btn = `<button class="btn sm pri" data-alreg="${esc(a.id)}">Registrar lead</button>`; }
+    else { corpo = `<b>${a.quantidade} ${a.quantidade === 1 ? "nova conversa" : "novas conversas"}</b> · ${esc(a.campanha_nome || "campanha")}<br>${quando}`; btn = `<button class="btn sm pri" data-alreg="${esc(a.id)}">Registrar lead</button>`; }
+    return `<div class="item" style="${late ? "border-color:var(--red)" : ""}"><span class="tag wa">LEAD WHATSAPP</span><span class="grow">${corpo}</span>${btn}<button class="btn sm ghost" data-aldis="${esc(a.id)}">Dispensar</button></div>`;
+  };
   return `<section class="card" style="border-color:#25D366;background:#0d1f14;margin-bottom:14px"><h2 style="margin-bottom:6px">💬 LEAD WHATSAPP — responda em até 5 minutos</h2>
-  <p class="tiny dim" style="margin:0 0 10px">Novas conversas iniciadas pelos anúncios. Responda no WhatsApp e registre o lead para ele entrar no funil.</p>
-  <div class="list">${A.map((a) => { const late = Date.now() - ts(a.criado_em) > 5 * 60e3; return `<div class="item" style="${late ? "border-color:var(--red)" : ""}"><span class="tag wa">LEAD WHATSAPP</span><span class="grow"><b>${a.quantidade} ${a.quantidade === 1 ? "nova conversa" : "novas conversas"}</b> · ${esc(a.campanha_nome || "campanha")}<br><span class="tiny ${late ? "" : "muted"}" style="${late ? "color:#fca5a5" : ""}">${late ? "⚠️ passou dos 5 min · " : ""}chegou há <span data-since="${ts(a.criado_em)}">${dur(Date.now() - ts(a.criado_em))}</span></span></span><button class="btn sm pri" data-alreg="${esc(a.id)}">Registrar lead</button><button class="btn sm ghost" data-aldis="${esc(a.id)}">Dispensar</button></div>`; }).join("")}</div></section>`;
+  <p class="tiny dim" style="margin:0 0 10px">Conversas novas e respostas de leads no WhatsApp. Responda e registre para o lead seguir no funil.</p>
+  <div class="list">${A.map(item).join("")}</div></section>`;
 }
 function novoLeadModal(alerta) {
   const wa = !!alerta;
   const sel = (id, arr) => `<select id="${id}"><option value="">—</option>${arr.map((x) => `<option>${esc(x)}</option>`).join("")}</select>`;
   openModal(`<form id="nl"><h2>${wa ? "💬 Registrar LEAD WHATSAPP" : "+ Novo lead"}</h2>
-    ${wa ? `<p class="small muted" style="margin-top:-6px">Campanha: <b>${esc(alerta.campanha_nome || "—")}</b>. Ele entra no funil já como "Em contato", com a etiqueta LEAD WHATSAPP.</p>` : `<p class="small muted" style="margin-top:-6px">Para leads que chegaram por indicação, telefone ou outro canal.</p>`}
+    ${wa && alerta.telefone ? `<p class="small muted" style="margin-top:-6px">Conversa recebida no WhatsApp conectado. A conversa fica salva na ficha do lead.</p>` : wa ? `<p class="small muted" style="margin-top:-6px">Campanha: <b>${esc(alerta.campanha_nome || "—")}</b>. Ele entra no funil já como "Em contato", com a etiqueta LEAD WHATSAPP.</p>` : `<p class="small muted" style="margin-top:-6px">Para leads que chegaram por indicação, telefone ou outro canal.</p>`}
     <div class="row"><div style="flex:1;min-width:160px"><label for="nl-n">Nome *</label><input id="nl-n" required maxlength="120"></div>
     <div style="flex:1;min-width:160px"><label for="nl-w">WhatsApp com DDD *</label><input id="nl-w" required inputmode="tel" placeholder="(44) 99999-9999"></div></div>
     <div class="row"><div style="flex:1;min-width:160px"><label for="nl-c">Cargo</label>${sel("nl-c", CARGOS_Q)}</div><div style="flex:1;min-width:160px"><label for="nl-s">Segmento</label>${sel("nl-s", SEGS_Q)}</div></div>
@@ -1114,11 +1153,12 @@ function novoLeadModal(alerta) {
     <label for="nl-o">Observação</label><textarea id="nl-o" maxlength="1000" placeholder="O que ele perguntou, interesse, melhor horário…"></textarea>
     <p class="tiny dim">Score e classe são calculados na hora: quanto mais campos preencher, melhor a classificação.</p>
     <div id="nl-e" class="err"></div><div class="row" style="justify-content:flex-end;margin-top:8px"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn pri" id="nl-ok">Registrar</button></div></form>`, () => {
+    if (alerta && alerta.telefone) { $("#nl-n").value = alerta.nome_contato || ""; $("#nl-w").value = phoneFmt(alerta.telefone); }
     $("#nl-n").focus();
     $("#nl").onsubmit = async (e) => {
       e.preventDefault(); $("#nl-ok").disabled = true;
       const origem = wa || ($("#nl-wa") && $("#nl-wa").checked) ? "whatsapp" : "manual";
-      const { error } = await sb.rpc("criar_lead_manual", { p_nome: $("#nl-n").value.trim(), p_whatsapp: $("#nl-w").value, p_cargo: $("#nl-c").value || null, p_segmento: $("#nl-s").value || null, p_faturamento: $("#nl-f").value || null, p_instagram: $("#nl-i").value || null, p_origem: origem, p_campanha: wa ? alerta.campanha_nome : null, p_alerta: wa ? alerta.id : null, p_obs: $("#nl-o").value.trim() || null });
+      const { error } = await sb.rpc("criar_lead_manual", { p_nome: $("#nl-n").value.trim(), p_whatsapp: $("#nl-w").value, p_cargo: $("#nl-c").value || null, p_segmento: $("#nl-s").value || null, p_faturamento: $("#nl-f").value || null, p_instagram: $("#nl-i").value || null, p_origem: origem, p_campanha: wa && !alerta.telefone ? alerta.campanha_nome : null, p_alerta: wa ? alerta.id : null, p_obs: $("#nl-o").value.trim() || null });
       if (error) { $("#nl-e").textContent = error.message; $("#nl-ok").disabled = false; return; }
       const nome = $("#nl-n").value.trim();
       closeModal(); if (alerta) alerta.status = "atendido";
@@ -1126,6 +1166,36 @@ function novoLeadModal(alerta) {
       loadAll(true).then(schedule);
     };
   });
+}
+
+
+/* ================= WHATSAPP (QR CODE) ================= */
+const WA_ST = { WORKING: ["🟢", "WhatsApp conectado"], SCAN_QR_CODE: ["🟡", "Escaneie o QR code"], STARTING: ["🟡", "Conectando…"], FAILED: ["🔴", "WhatsApp com falha"], STOPPED: ["🔴", "WhatsApp parado"], DESCONECTADO: ["⚪", "WhatsApp não conectado"] };
+function waSt() { const w = S.wa; if (!w) return null; let st = w.status || "DESCONECTADO"; if (st === "WORKING" && w.ultimo_evento_em && Date.now() - ts(w.ultimo_evento_em) > 36 * H) st = "WORKING"; return WA_ST[st] || ["⚪", "WhatsApp: " + st]; }
+function waChip() {
+  const st = waSt(); if (!st) return "";
+  return `<a href="${isAdmin() ? "#equipe" : "javascript:void 0"}" class="wachip" title="${esc(st[1])}">${st[0]}<span>${esc(st[1])}</span></a>`;
+}
+async function loadWa(id) {
+  if (S.waMsgs[id]) { paintWa(id); return; }
+  const { data, error } = await sb.from("wa_mensagens").select("id,direcao,texto,criado_em,midia").eq("lead_id", id).order("criado_em", { ascending: false }).limit(60);
+  S.waMsgs[id] = error ? [] : (data || []).reverse();
+  if (S.drawer === id) paintWa(id);
+}
+function paintWa(id) {
+  const box = $("#d-wa"); if (!box) return;
+  const M = S.waMsgs[id] || [];
+  if (!M.length) { box.innerHTML = `<div class="tiny dim">${S.wa && S.wa.status === "WORKING" ? "Nenhuma mensagem com este lead ainda. Tudo o que for enviado ou recebido no WhatsApp conectado aparece aqui." : "Conecte o WhatsApp por QR code (aba Equipe) para ver as conversas aqui."}</div>`; return; }
+  box.innerHTML = M.map((m) => `<div class="wm ${m.direcao}"><div>${esc(m.texto || (m.midia ? "[mídia]" : ""))}</div><span>${fmt(m.criado_em)}</span></div>`).join("");
+  box.scrollTop = box.scrollHeight;
+}
+function waCard() {
+  const w = S.wa || {}, st = waSt() || ["⚪", "WhatsApp não conectado"];
+  return `<section class="card" style="margin-top:14px"><h2>💬 WhatsApp por QR code</h2>
+  <div class="row" style="justify-content:space-between"><span class="small">${st[0]} <b>${esc(st[1])}</b>${w.numero ? ` · ${esc(phoneFmt(w.numero))}` : ""}${w.ultimo_evento_em ? ` <span class="tiny dim">· último sinal ${since(ts(w.ultimo_evento_em))} atrás</span>` : ""}</span>
+  <a class="btn sm pri" href="${esc(w.painel_url || "http://localhost:3000/dashboard")}" target="_blank" rel="noopener">Abrir painel do QR code</a></div>
+  <p class="tiny dim" style="margin:10px 0 0">Depois de conectado: resposta de lead tira da lista fria e conta na cadência; mensagem enviada pelo celular vira "WhatsApp enviado" automático; número novo que escrever gera o aviso de 5 minutos. Conversas pessoais com quem não é lead e grupos não são salvos.</p>
+  <details class="tips" style="margin-top:10px"><summary>Endereço do painel</summary><div style="padding:10px 14px" class="row"><input id="wa-url" value="${esc(w.painel_url || "")}" style="flex:1;min-width:220px"><button class="btn sm" id="wa-url-ok">Salvar</button></div></details></section>`;
 }
 
 boot();
