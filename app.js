@@ -512,12 +512,28 @@ binders.funil = () => {
 };
 
 /* ================= LISTA FRIA ================= */
+function prosTips() {
+  if (!S.leads.some((l) => l.origem === "prospeccao")) return "";
+  let op = false; try { op = localStorage.getItem("my7-tips-pros") === "1"; } catch (e) {}
+  return `<details class="tips" id="tipsPros"${op ? " open" : ""}><summary>💡 Prospecção sem perder o número do WhatsApp</summary>
+  <ul>
+    <li><b>Ligue primeiro</b> e só depois mande WhatsApp ("conforme falamos agora há pouco…"). Quem já falou com você quase nunca denuncia.</li>
+    <li><b>Fixo</b> (etiqueta 📞 FIXO): é só ligação.</li>
+    <li>No máximo <b>15 a 20 mensagens novas por dia</b>.</li>
+    <li><b>Cada mensagem diferente</b>: cite o nome do auto center ou a cidade e termine com uma pergunta simples. Nada de copiar e colar.</li>
+    <li><b>Sem link e sem áudio</b> na primeira mensagem.</li>
+    <li>Disse que não tem interesse? <b>Pare ali</b> e marque como perdido.</li>
+    <li>O ideal é prospectar com um <b>chip separado</b>, não com o número dos anúncios.</li>
+  </ul></details>`;
+}
 function vFria() {
   const L = S.leads.filter((l) => l.status === "lista_fria").sort((a, b) => classRank[a.classe] - classRank[b.classe] || ts(b.status_alterado_em) - ts(a.status_alterado_em));
   return `<h1>🧊 Lista fria</h1><p class="muted">Leads que passaram pelos 5 dias de cadência sem nenhum contato (sem ligação atendida nem resposta). Reative quando quiser tentar de novo. Listas de prospecção importadas também ficam aqui (etiqueta PROSPECÇÃO): reative um contato para ele entrar no funil e na cadência.</p>
+  ${prosTips()}
   <section class="card">${L.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Lead</th><th>Classe</th><th>Segmento</th><th>Faturamento</th><th class="n">Tentativas</th><th>Responsável</th><th>Na lista desde</th><th></th></tr></thead><tbody>${L.map((l) => { const c = counts(atvOf(l.id)); return `<tr class="click" data-lead="${esc(l.id)}"><td><b>${esc(l.nome)}</b><div class="row" style="margin-top:4px">${srcTags(l)}</div></td><td>${clBadge(l)}</td><td>${esc(l.segmento || "—")}</td><td>${esc(l.faturamento || "—")}</td><td class="n">📞 ${c.lig} · 💬 ${c.wpp}</td><td>${esc(profName(l.responsavel_id))}</td><td>${fmt(l.status_alterado_em)}</td><td><button class="btn sm" data-stop data-react="${esc(l.id)}">Reativar</button></td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">A lista fria está vazia 😊</div>`}</section>`;
 }
-binders.fria = () => document.querySelectorAll("[data-react]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); reactivate(b.dataset.react); }));
+binders.fria = () => { const t = document.getElementById("tipsPros"); if (t) t.ontoggle = () => { try { localStorage.setItem("my7-tips-pros", t.open ? "1" : "0"); } catch (e) {} }; bindFria(); };
+const bindFria = () => document.querySelectorAll("[data-react]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); reactivate(b.dataset.react); }));
 
 /* ================= LEADS (LISTA) ================= */
 function filteredLeads() {
