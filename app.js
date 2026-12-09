@@ -79,6 +79,12 @@ const prof = (id) => S.profiles.find((p) => p.id === id);
 const profName = (id) => (prof(id) && prof(id).nome) || "—";
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 const waLink = (num, text) => `https://wa.me/${encodeURIComponent(String(num || "").replace(/\D/g, ""))}${text ? "?text=" + encodeURIComponent(text) : ""}`;
+const icsDt = (iso) => new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+function gcalUrl(l, obs, closerNome) {
+  const ini = l.reuniao_em, fim = new Date(new Date(ini).getTime() + 3600000).toISOString();
+  const det = ["Lead: " + l.nome, "WhatsApp: " + phoneFmt(l.whatsapp) + (l.whatsapp ? " (https://wa.me/" + String(l.whatsapp).replace(/\D/g, "") + ")" : ""), l.segmento ? "Segmento: " + l.segmento : "", l.faturamento ? "Faturamento: " + l.faturamento : "", closerNome ? "Closer: " + closerNome : "", obs ? "Obs: " + obs : "", "CRM: https://ataynaramott-cmd.github.io/my7-crm/"].filter(Boolean).join("\n");
+  return "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + encodeURIComponent("Reunião My7 — " + l.nome) + "&dates=" + icsDt(ini) + "/" + icsDt(fim) + "&details=" + encodeURIComponent(det) + "&ctz=America/Sao_Paulo";
+}
 const phoneFmt = (w) => { const d = String(w || "").replace(/^55/, ""); return d.length >= 10 ? `(${d.slice(0, 2)}) ${d.slice(2, d.length - 4)}-${d.slice(-4)}` : w; };
 const clBadge = (l) => `<span class="cl ${esc(l.classe || "D")}" title="${esc(CLASSE_TXT[l.classe] || "")}">${esc(l.classe || "D")} · ${Number(l.score) || 0}</span>`;
 
@@ -734,7 +740,7 @@ function renderDrawer() {
     <div class="sec"><h2>💬 Conversa no WhatsApp</h2><div id="d-wa" class="wachat">${S.waMsgs[l.id] ? "" : `<div class="tiny dim">Carregando…</div>`}</div></div>
     <div class="sec"><h2>Anotações</h2><textarea id="d-notas" maxlength="5000" placeholder="Contexto do lead, dores, objeções…">${esc(l.notas || "")}</textarea><div class="tiny dim" id="d-nst">Salva automaticamente ao sair do campo.</div></div>
     <div class="sec"><h2>Histórico</h2>${acts.length ? `<ul class="tl">${acts.map(atvLi).join("")}</ul>` : `<div class="empty">Nenhuma ação registrada ainda.</div>`}</div>
-    <div class="sec"><h2>Respostas do quiz</h2><dl class="kv">${l.sdr_id ? `<dt>SDR</dt><dd>${esc(profName(l.sdr_id))}</dd>` : ""}${l.closer_id ? `<dt>Closer</dt><dd>${esc(profName(l.closer_id))}</dd>` : ""}${l.reuniao_em ? `<dt>Reunião</dt><dd>${esc(fmt(l.reuniao_em))}</dd>` : ""}${l.valor_fechado ? `<dt>Valor fechado</dt><dd><b>${esc(brl(l.valor_fechado))}</b></dd>` : ""}<dt>Cargo</dt><dd>${esc(l.cargo || "—")}</dd><dt>Segmento</dt><dd>${esc(l.segmento || "—")}</dd><dt>Faturamento</dt><dd>${esc(l.faturamento || "—")}</dd><dt>Instagram</dt><dd>${l.instagram ? "@" + esc(l.instagram) : "—"}</dd><dt>Chegou em</dt><dd>${fmt(l.created_at)}</dd><dt>1º contato</dt><dd>${l.primeiro_contato_em ? `${fmt(l.primeiro_contato_em)} (${dur(ts(l.primeiro_contato_em) - ts(l.created_at))} depois)` : "—"}</dd><dt>Botão clicado</dt><dd>${esc(l.origem || "—")}</dd><dt>UTM source</dt><dd>${esc(l.utm_source || "—")}</dd><dt>UTM medium</dt><dd>${esc(l.utm_medium || "—")}</dd><dt>UTM campaign</dt><dd>${esc(l.utm_campaign || "—")}</dd><dt>UTM content</dt><dd>${esc(l.utm_content || "—")}</dd><dt>UTM term</dt><dd>${esc(l.utm_term || "—")}</dd></dl></div>
+    <div class="sec"><h2>Respostas do quiz</h2><dl class="kv">${l.sdr_id ? `<dt>SDR</dt><dd>${esc(profName(l.sdr_id))}</dd>` : ""}${l.closer_id ? `<dt>Closer</dt><dd>${esc(profName(l.closer_id))}</dd>` : ""}${l.reuniao_em ? `<dt>Reunião</dt><dd>${esc(fmt(l.reuniao_em))} · <a href="${esc(gcalUrl(l, "", l.closer_id ? profName(l.closer_id) : ""))}" target="_blank" rel="noopener">📅 Google Agenda</a></dd>` : ""}${l.valor_fechado ? `<dt>Valor fechado</dt><dd><b>${esc(brl(l.valor_fechado))}</b></dd>` : ""}<dt>Cargo</dt><dd>${esc(l.cargo || "—")}</dd><dt>Segmento</dt><dd>${esc(l.segmento || "—")}</dd><dt>Faturamento</dt><dd>${esc(l.faturamento || "—")}</dd><dt>Instagram</dt><dd>${l.instagram ? "@" + esc(l.instagram) : "—"}</dd><dt>Chegou em</dt><dd>${fmt(l.created_at)}</dd><dt>1º contato</dt><dd>${l.primeiro_contato_em ? `${fmt(l.primeiro_contato_em)} (${dur(ts(l.primeiro_contato_em) - ts(l.created_at))} depois)` : "—"}</dd><dt>Botão clicado</dt><dd>${esc(l.origem || "—")}</dd><dt>UTM source</dt><dd>${esc(l.utm_source || "—")}</dd><dt>UTM medium</dt><dd>${esc(l.utm_medium || "—")}</dd><dt>UTM campaign</dt><dd>${esc(l.utm_campaign || "—")}</dd><dt>UTM content</dt><dd>${esc(l.utm_content || "—")}</dd><dt>UTM term</dt><dd>${esc(l.utm_term || "—")}</dd></dl></div>
   </div>`;
   const np = $("#drawer .pane"); if (np && paneY) np.scrollTop = paneY;
   $("#dx").onclick = closeLead; bindTips(); loadWa(l.id);
@@ -845,7 +851,10 @@ function closerModal(l) {
         Object.assign(l, prev);
         if (leaves && !S.leads.includes(l)) S.leads.splice(Math.max(0, idx), 0, l);
         render(); toast("Não consegui passar para o closer", error.message);
-      } else { loadAll(true).then(schedule); }
+      } else {
+        loadAll(true).then(schedule);
+        if (when) { const gl = gcalUrl(l, obs, cn); openModal(`<h2>✅ Reunião agendada</h2><p class="muted">${esc(l.nome)} · ${esc(fmt(when))} · closer ${esc(first(cn))}</p><p class="small">Quer colocar na sua agenda do Google agora?</p><div class="row" style="justify-content:flex-end;margin-top:12px"><button type="button" class="btn ghost" data-close>Agora não</button><a class="btn pri" href="${esc(gl)}" target="_blank" rel="noopener" data-close>📅 Adicionar ao Google Agenda</a></div>`); }
+      }
     };
   });
 }
