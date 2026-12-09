@@ -45,9 +45,9 @@ const CLASSE_TXT = { A: "Prioridade máxima", B: "Boa oportunidade", C: "Nutrir"
 /* ================= ESTADO ================= */
 const S = {
   session: null, me: null, profile: null, role: null, active: false,
-  leads: [], atv: [], profiles: [], team: [], closers: [], ganhos: [], contratos: [], ads: [], integ: null, alertas: [], wa: null, waMsgs: {}, waDraft: {}, waCont: null,
+  leads: [], atv: [], profiles: [], team: [], closers: [], ganhos: [], contratos: [], ads: [], integ: null, alertas: [], wa: null, waMsgs: {}, waDraft: {}, phoneF: "", waCont: null,
   period: "7d", view: "painel", drawer: null, known: new Set(), loaded: false,
-  filters: { q: "", classe: "", status: "", comp: "", resp: "", sort: "recentes" },
+  filters: { q: "", tel: "", classe: "", status: "", comp: "", resp: "", sort: "recentes" },
   boardMine: false, boardClasse: "", unseen: 0,
   alerts: (() => { try { return localStorage.getItem("my7crm-alerts") === "1"; } catch { return false; } })(),
 };
@@ -86,6 +86,10 @@ function gcalUrl(l, obs, closerNome) {
   return "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + encodeURIComponent("Reunião My7 — " + l.nome) + "&dates=" + icsDt(ini) + "/" + icsDt(fim) + "&details=" + encodeURIComponent(det) + "&ctz=America/Sao_Paulo";
 }
 const phoneFmt = (w) => { const d = String(w || "").replace(/^55/, ""); return d.length >= 10 ? `(${d.slice(0, 2)}) ${d.slice(2, d.length - 4)}-${d.slice(-4)}` : w; };
+const phoneKind = (w) => { const d = String(w || "").replace(/\D/g, "").replace(/^55/, ""); if (d.length === 11 && d[2] === "9") return "cel"; if (d.length === 10) return /[2-5]/.test(d[2]) ? "fixo" : "cel"; return d.length >= 10 ? "outro" : ""; };
+const phoneIco = (w) => { const k = phoneKind(w); return k === "fixo" ? `<span title="Telefone fixo">☎️</span>` : k ? `<span title="WhatsApp (celular)">💬</span>` : ""; };
+const telOk = (l, f) => !f || (f === "wpp" ? phoneKind(l.whatsapp) === "cel" : phoneKind(l.whatsapp) === "fixo");
+const telChips = (cur, attr) => [["", "Todos os números"], ["wpp", "💬 WhatsApp"], ["fixo", "☎️ Telefone fixo"]].map(([k, lb]) => `<button class="chip ${cur === k ? "on" : ""}" ${attr}="${k}">${lb}</button>`).join("");
 const clBadge = (l) => `<span class="cl ${esc(l.classe || "D")}" title="${esc(CLASSE_TXT[l.classe] || "")}">${esc(l.classe || "D")} · ${Number(l.score) || 0}</span>`;
 
 function toast(title, body) {
@@ -498,7 +502,7 @@ function leadCard(l) {
   const acts = atvOf(l.id), c = counts(acts), cad = cadActive(l, acts) ? Math.min(cadDay(l), 6) : null;
   const resp = l.responsavel_id ? `${AV.svg(prof(l.responsavel_id) && prof(l.responsavel_id).avatar, 20)} ${esc(first(profName(l.responsavel_id)))}` : `<button class="btn sm" data-stop data-assume="${esc(l.id)}">Assumir lead</button>`;
   return `<div class="lc ${isLate(l) ? "late" : ""}" draggable="true" data-drag="${esc(l.id)}" data-lead="${esc(l.id)}" role="button" tabindex="0">
-    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="nm">${esc(l.nome)}</span><span class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn sm ghost" data-stop data-editlead="${esc(l.id)}" title="Editar contato" aria-label="Editar contato">✏️</button>${clBadge(l)}</span></div>${l.empresa && l.empresa !== l.nome ? `<div class="tiny dim">🏢 ${esc(l.empresa)}</div>` : ""}${srcTags(l)}
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="nm">${esc(l.nome)}</span><span class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn sm ghost" data-stop data-editlead="${esc(l.id)}" title="Editar contato" aria-label="Editar contato">✏️</button>${clBadge(l)}</span></div>${l.empresa && l.empresa !== l.nome ? `<div class="tiny dim">🏢 ${esc(l.empresa)}</div>` : ""}<div class="tiny dim">${phoneIco(l.whatsapp)} ${esc(phoneFmt(l.whatsapp))}</div>${srcTags(l)}
     <div class="meta"><span>${esc(l.segmento || "—")}</span><span>${esc(l.faturamento || "")}</span>${l.completo || l.origem === "prospeccao" ? "" : `<span class="tag">Incompleto · P${l.ultima_etapa}</span>`}</div>
     <div class="meta"><span>⏱ No funil há ${since(ts(l.created_at))}</span><span>Nesta etapa há ${since(ts(l.status_alterado_em || l.created_at))}</span></div>
     ${l.status === "reuniao" && l.reuniao_em ? `<div class="meta"><span class="tag g">📅 ${esc(fmt(l.reuniao_em))}</span>${l.sdr_id ? `<span>SDR: ${esc(first(profName(l.sdr_id)))}</span>` : ""}</div>` : ""}
@@ -508,7 +512,7 @@ function leadCard(l) {
 }
 function boardLeads() {
   const q = String(S.boardQ || "").trim().toLowerCase(), qd = q.replace(/\D/g, "");
-  return S.leads.filter((l) => (!S.boardMine || l.responsavel_id === S.me.id) && (!S.boardClasse || l.classe === S.boardClasse)
+  return S.leads.filter((l) => (!S.boardMine || l.responsavel_id === S.me.id) && (!S.boardClasse || l.classe === S.boardClasse) && telOk(l, S.phoneF)
     && (!q || [l.nome, l.empresa, l.instagram, l.segmento, l.cargo].some((v) => String(v || "").toLowerCase().includes(q)) || (qd.length >= 3 && String(l.whatsapp || "").replace(/\D/g, "").includes(qd))));
 }
 function vFunil() {
@@ -516,6 +520,7 @@ function vFunil() {
   return `<div class="row" style="justify-content:space-between;margin-bottom:12px"><div class="row"><h1>Funil</h1><button class="btn sm pri" data-novolead>+ Novo lead</button></div>
     <div class="chips"><button class="chip ${!S.boardMine ? "on" : ""}" id="bm0">Todos</button><button class="chip ${S.boardMine ? "on" : ""}" id="bm1">Meus leads</button>
     ${["", "A", "B", "C", "D"].map((c) => `<button class="chip ${S.boardClasse === c ? "on" : ""}" data-bc="${c}">${c || "Todas as classes"}</button>`).join("")}</div></div>
+    <div class="chips" style="margin:0 0 10px">${telChips(S.phoneF, "data-bt")}</div>
     <div style="margin:0 0 12px;display:flex;gap:8px;align-items:center"><input id="f-bq" type="search" autocomplete="off" placeholder="🔍 Buscar no funil por nome ou telefone" value="${esc(S.boardQ || "")}" style="flex:1;max-width:420px">${S.boardQ ? `<span class="tiny muted">${L.length} encontrado${L.length === 1 ? "" : "s"}</span>` : ""}</div>
     <p class="tiny dim" style="margin:-6px 0 12px">Arraste os cards entre as colunas ou abra o lead para mudar a etapa. Borda vermelha = lead novo sem contato há mais de 15 min.</p>
     <div class="board">${STATUS.map(([k, lb]) => {
@@ -527,6 +532,7 @@ binders.funil = () => {
   { const el = $("#f-bq"); let tmr = 0; el.addEventListener("input", () => { S.boardQ = el.value; clearTimeout(tmr); tmr = setTimeout(render, 180); }); }
   $("#bm0").onclick = () => { S.boardMine = false; render(); };
   $("#bm1").onclick = () => { S.boardMine = true; render(); };
+  document.querySelectorAll("[data-bt]").forEach((b) => (b.onclick = () => { S.phoneF = b.dataset.bt; render(); }));
   document.querySelectorAll("[data-bc]").forEach((b) => (b.onclick = () => { S.boardClasse = b.dataset.bc; render(); }));
   document.querySelectorAll("[data-drag]").forEach((c) => {
     c.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/plain", c.dataset.drag); e.dataTransfer.effectAllowed = "move"; });
@@ -560,19 +566,20 @@ function prosTips() {
   return waRules("pros", "💡 Prospecção sem perder o número do WhatsApp");
 }
 function vFria() {
-  const L = S.leads.filter((l) => l.status === "lista_fria").sort((a, b) => classRank[a.classe] - classRank[b.classe] || ts(b.status_alterado_em) - ts(a.status_alterado_em));
+  const L = S.leads.filter((l) => l.status === "lista_fria" && telOk(l, S.phoneF)).sort((a, b) => classRank[a.classe] - classRank[b.classe] || ts(b.status_alterado_em) - ts(a.status_alterado_em));
   return `<h1>🧊 Lista fria</h1><p class="muted">Leads que passaram pelos 5 dias de cadência sem nenhum contato (sem ligação atendida nem resposta). Reative quando quiser tentar de novo. Listas de prospecção importadas também ficam aqui (etiqueta PROSPECÇÃO): reative um contato para ele entrar no funil e na cadência.</p>
   ${prosTips()}
-  <section class="card">${L.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Lead</th><th>Classe</th><th>Segmento</th><th>Faturamento</th><th class="n">Tentativas</th><th>Responsável</th><th>Na lista desde</th><th></th></tr></thead><tbody>${L.map((l) => { const c = counts(atvOf(l.id)); return `<tr class="click" data-lead="${esc(l.id)}"><td><b>${esc(l.nome)}</b><div class="row" style="margin-top:4px">${srcTags(l)}</div></td><td>${clBadge(l)}</td><td>${esc(l.segmento || "—")}</td><td>${esc(l.faturamento || "—")}</td><td class="n">📞 ${c.lig} · 💬 ${c.wpp}</td><td>${esc(profName(l.responsavel_id))}</td><td>${fmt(l.status_alterado_em)}</td><td><button class="btn sm" data-stop data-react="${esc(l.id)}">Reativar</button></td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">A lista fria está vazia 😊</div>`}</section>`;
+  <div class="chips" style="margin:10px 0">${telChips(S.phoneF, "data-bt")}</div>
+  <section class="card">${L.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Lead</th><th>Classe</th><th>Segmento</th><th>Faturamento</th><th class="n">Tentativas</th><th>Responsável</th><th>Na lista desde</th><th></th></tr></thead><tbody>${L.map((l) => { const c = counts(atvOf(l.id)); return `<tr class="click" data-lead="${esc(l.id)}"><td><b>${esc(l.nome)}</b><div class="tiny dim">${phoneIco(l.whatsapp)} ${esc(phoneFmt(l.whatsapp))}</div><div class="row" style="margin-top:4px">${srcTags(l)}</div></td><td>${clBadge(l)}</td><td>${esc(l.segmento || "—")}</td><td>${esc(l.faturamento || "—")}</td><td class="n">📞 ${c.lig} · 💬 ${c.wpp}</td><td>${esc(profName(l.responsavel_id))}</td><td>${fmt(l.status_alterado_em)}</td><td><button class="btn sm" data-stop data-react="${esc(l.id)}">Reativar</button></td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">A lista fria está vazia 😊</div>`}</section>`;
 }
-binders.fria = () => { bindTips(); bindFria(); };
+binders.fria = () => { bindTips(); bindFria(); document.querySelectorAll("[data-bt]").forEach((b) => (b.onclick = () => { S.phoneF = b.dataset.bt; render(); })); };
 const bindFria = () => document.querySelectorAll("[data-react]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); reactivate(b.dataset.react); }));
 
 /* ================= LEADS (LISTA) ================= */
 function filteredLeads() {
   const f = S.filters, q = f.q.trim().toLowerCase();
   let L = S.leads.filter((l) => (!q || [l.nome, l.empresa, l.whatsapp, l.instagram, l.segmento].some((v) => String(v || "").toLowerCase().includes(q)))
-    && (!f.classe || l.classe === f.classe) && (!f.status || l.status === f.status)
+    && telOk(l, f.tel) && (!f.classe || l.classe === f.classe) && (!f.status || l.status === f.status)
     && (!f.comp || String(!!l.completo) === f.comp) && (!f.resp || (f.resp === "sem" ? !l.responsavel_id : l.responsavel_id === f.resp)));
   const s = { recentes: (a, b) => ts(b.created_at) - ts(a.created_at), antigos: (a, b) => ts(a.created_at) - ts(b.created_at), score: (a, b) => b.score - a.score };
   return L.sort(s[f.sort]);
@@ -583,16 +590,17 @@ function vLeads() {
   return `<div class="row" style="justify-content:space-between;margin-bottom:12px"><h1>Leads <span class="muted" style="font-size:18px">${L.length}</span></h1><button class="btn" id="csv">⬇ Exportar CSV</button></div>
   <div class="filters">
     <input id="f-q" placeholder="Buscar nome, WhatsApp, @ ou segmento" value="${esc(f.q)}">
+    <select id="f-tel">${opt([["", "Todos os números"], ["wpp", "💬 Só WhatsApp (celular)"], ["fixo", "☎️ Só telefone fixo"]], f.tel)}</select>
     <select id="f-classe">${opt([["", "Todas as classes"], ["A", "Classe A"], ["B", "Classe B"], ["C", "Classe C"], ["D", "Classe D"]], f.classe)}</select>
     <select id="f-status">${opt([["", "Todas as etapas"], ...STATUS_ALL], f.status)}</select>
     <select id="f-comp">${opt([["", "Completos e incompletos"], ["true", "Só completos"], ["false", "Só incompletos"]], f.comp)}</select>
     <select id="f-resp">${opt([["", "Todos os responsáveis"], ["sem", "Sem responsável"], ...S.profiles.map((p) => [p.id, p.nome || p.email])], f.resp)}</select>
     <select id="f-sort">${opt([["recentes", "Mais recentes"], ["antigos", "Mais antigos"], ["score", "Maior score"]], f.sort)}</select>
   </div>
-  <section class="card">${L.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Lead</th><th>Classe</th><th>Cargo</th><th>Segmento</th><th>Faturamento</th><th>Etapa</th><th>Responsável</th><th>No funil há</th></tr></thead><tbody>${L.map((l) => `<tr class="click" data-lead="${esc(l.id)}"><td><b>${esc(l.nome)}</b>${l.empresa && l.empresa !== l.nome ? ` <span class="tiny dim">· ${esc(l.empresa)}</span>` : ""}${l.completo ? "" : ` <span class="tag">Incompleto · P${l.ultima_etapa}</span>`}<div class="tiny dim">${esc(phoneFmt(l.whatsapp))}</div></td><td>${clBadge(l)}</td><td>${esc(l.cargo || "—")}</td><td>${esc(l.segmento || "—")}</td><td>${esc(l.faturamento || "—")}</td><td>${esc(stLabel(l.status))}</td><td>${esc(profName(l.responsavel_id))}</td><td>${since(ts(l.created_at))}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Nenhum lead com esses filtros.</div>`}</section>`;
+  <section class="card">${L.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Lead</th><th>Classe</th><th>Cargo</th><th>Segmento</th><th>Faturamento</th><th>Etapa</th><th>Responsável</th><th>No funil há</th></tr></thead><tbody>${L.map((l) => `<tr class="click" data-lead="${esc(l.id)}"><td><b>${esc(l.nome)}</b>${l.empresa && l.empresa !== l.nome ? ` <span class="tiny dim">· ${esc(l.empresa)}</span>` : ""}${l.completo ? "" : ` <span class="tag">Incompleto · P${l.ultima_etapa}</span>`}<div class="tiny dim">${phoneIco(l.whatsapp)} ${esc(phoneFmt(l.whatsapp))}</div></td><td>${clBadge(l)}</td><td>${esc(l.cargo || "—")}</td><td>${esc(l.segmento || "—")}</td><td>${esc(l.faturamento || "—")}</td><td>${esc(stLabel(l.status))}</td><td>${esc(profName(l.responsavel_id))}</td><td>${since(ts(l.created_at))}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Nenhum lead com esses filtros.</div>`}</section>`;
 }
 binders.leads = () => {
-  ["q", "classe", "status", "comp", "resp", "sort"].forEach((k) => {
+  ["q", "tel", "classe", "status", "comp", "resp", "sort"].forEach((k) => {
     const el = $("#f-" + k);
     let tmr = 0;
     el.addEventListener(k === "q" ? "input" : "change", () => { S.filters[k] = el.value; clearTimeout(tmr); tmr = setTimeout(render, k === "q" ? 180 : 0); });
@@ -731,7 +739,7 @@ function renderDrawer() {
   const cadHtml = `<div class="cad">${[1, 2, 3, 4, 5].map((d) => `<div class="${active && d === day ? "today" : d < day ? "past" : ""}"><b>D${d}${active && d === day ? " · hoje" : ""}</b>${CAD[d].map(([t, lb]) => `${cadDone(l, acts, d, t) ? "✅" : active && d < day ? "⚠️" : "⬜"} ${esc(lb)}`).join("<br>")}</div>`).join("")}</div>`;
   $("#drawer").innerHTML = `<div class="pane" data-lead-pane="1" data-lead="${esc(l.id)}" role="dialog" aria-modal="true" aria-label="Lead ${esc(l.nome)}">
     <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div><h1 style="font-size:26px">${esc(l.nome)}</h1>${l.empresa && l.empresa !== l.nome ? `<div class="muted" style="margin-top:2px">🏢 ${esc(l.empresa)}</div>` : ""}<div class="row" style="margin-top:6px">${clBadge(l)}${srcTags(l)}<span class="tag">${esc(CLASSE_TXT[l.classe] || "")}</span>${l.completo ? "" : `<span class="tag">Incompleto — parou na pergunta ${l.ultima_etapa}</span>`}</div></div><button class="btn sm ghost" id="dx" aria-label="Fechar">✕</button></div>
-    <div class="row" style="margin-top:14px"><a class="btn wa" href="${esc(waLink(l.whatsapp))}" target="_blank" rel="noopener">💬 ${esc(phoneFmt(l.whatsapp))}</a>${l.instagram ? `<a class="btn" href="https://instagram.com/${encodeURIComponent(l.instagram)}" target="_blank" rel="noopener">📸 @${esc(l.instagram)}</a>` : ""}<button class="btn" id="d-edit">✏️ Editar contato</button></div>
+    <div class="row" style="margin-top:14px">${phoneKind(l.whatsapp) === "fixo" ? `<a class="btn" href="tel:+${esc(String(l.whatsapp).replace(/\D/g, ""))}">☎️ ${esc(phoneFmt(l.whatsapp))} <span class="tiny dim">(fixo)</span></a>` : `<a class="btn wa" href="${esc(waLink(l.whatsapp))}" target="_blank" rel="noopener">💬 ${esc(phoneFmt(l.whatsapp))}</a>`}${l.instagram ? `<a class="btn" href="https://instagram.com/${encodeURIComponent(l.instagram)}" target="_blank" rel="noopener">📸 @${esc(l.instagram)}</a>` : ""}<button class="btn" id="d-edit">✏️ Editar contato</button></div>
     <div class="counters" style="margin-top:14px"><span><b>${since(ts(l.created_at))}</b><br>no funil</span><span><b>${since(ts(l.status_alterado_em || l.created_at))}</b><br>nesta etapa</span><span><b>${c.lig}</b><br>ligações</span><span><b>${c.wpp}</b><br>mensagens</span><span><b>${c.tot}</b><br>tentativas</span></div>
     <div class="sec"><div class="row"><div style="flex:1;min-width:160px"><label for="d-st">Etapa</label><select id="d-st">${STATUS_ALL.map(([k, lb]) => `<option value="${k}" ${l.status === k ? "selected" : ""}>${lb}</option>`).join("")}</select></div>
       <div style="flex:1;min-width:160px"><label for="d-resp">Responsável</label>${isAdmin() ? `<select id="d-resp"><option value="">Sem responsável</option>${team.map((p) => `<option value="${esc(p.id)}" ${l.responsavel_id === p.id ? "selected" : ""}>${esc(p.nome || p.email)}</option>`).join("")}</select>` : l.responsavel_id ? `<div style="padding:10px 0">${esc(profName(l.responsavel_id))}</div>` : `<button class="btn" id="d-assume" style="width:100%">Assumir lead</button>`}</div></div></div>
