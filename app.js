@@ -727,7 +727,7 @@ function renderDrawer() {
   const cadHtml = `<div class="cad">${[1, 2, 3, 4, 5].map((d) => `<div class="${active && d === day ? "today" : d < day ? "past" : ""}"><b>D${d}${active && d === day ? " · hoje" : ""}</b>${CAD[d].map(([t, lb]) => `${cadDone(l, acts, d, t) ? "✅" : active && d < day ? "⚠️" : "⬜"} ${esc(lb)}`).join("<br>")}</div>`).join("")}</div>`;
   $("#drawer").innerHTML = `<div class="pane" data-lead-pane="1" data-lead="${esc(l.id)}" role="dialog" aria-modal="true" aria-label="Lead ${esc(l.nome)}">
     <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div><h1 style="font-size:26px">${esc(l.nome)}</h1><div class="row" style="margin-top:6px">${clBadge(l)}${srcTags(l)}<span class="tag">${esc(CLASSE_TXT[l.classe] || "")}</span>${l.completo ? "" : `<span class="tag">Incompleto — parou na pergunta ${l.ultima_etapa}</span>`}</div></div><button class="btn sm ghost" id="dx" aria-label="Fechar">✕</button></div>
-    <div class="row" style="margin-top:14px"><a class="btn wa" href="${esc(waLink(l.whatsapp))}" target="_blank" rel="noopener">💬 ${esc(phoneFmt(l.whatsapp))}</a>${l.instagram ? `<a class="btn" href="https://instagram.com/${encodeURIComponent(l.instagram)}" target="_blank" rel="noopener">📸 @${esc(l.instagram)}</a>` : ""}</div>
+    <div class="row" style="margin-top:14px"><a class="btn wa" href="${esc(waLink(l.whatsapp))}" target="_blank" rel="noopener">💬 ${esc(phoneFmt(l.whatsapp))}</a>${l.instagram ? `<a class="btn" href="https://instagram.com/${encodeURIComponent(l.instagram)}" target="_blank" rel="noopener">📸 @${esc(l.instagram)}</a>` : ""}<button class="btn" id="d-edit">✏️ Editar contato</button></div>
     <div class="counters" style="margin-top:14px"><span><b>${since(ts(l.created_at))}</b><br>no funil</span><span><b>${since(ts(l.status_alterado_em || l.created_at))}</b><br>nesta etapa</span><span><b>${c.lig}</b><br>ligações</span><span><b>${c.wpp}</b><br>mensagens</span><span><b>${c.tot}</b><br>tentativas</span></div>
     <div class="sec"><div class="row"><div style="flex:1;min-width:160px"><label for="d-st">Etapa</label><select id="d-st">${STATUS_ALL.map(([k, lb]) => `<option value="${k}" ${l.status === k ? "selected" : ""}>${lb}</option>`).join("")}</select></div>
       <div style="flex:1;min-width:160px"><label for="d-resp">Responsável</label>${isAdmin() ? `<select id="d-resp"><option value="">Sem responsável</option>${team.map((p) => `<option value="${esc(p.id)}" ${l.responsavel_id === p.id ? "selected" : ""}>${esc(p.nome || p.email)}</option>`).join("")}</select>` : l.responsavel_id ? `<div style="padding:10px 0">${esc(profName(l.responsavel_id))}</div>` : `<button class="btn" id="d-assume" style="width:100%">Assumir lead</button>`}</div></div></div>
@@ -748,6 +748,7 @@ function renderDrawer() {
   $("#d-st").onchange = (e) => { setStatus(l.id, e.target.value); e.target.value = l.status; };
   if ($("#d-resp")) $("#d-resp").onchange = async (e) => { const v = e.target.value || null, pv = l.responsavel_id; l.responsavel_id = v; render(); const { error } = await sb.from("leads").update({ responsavel_id: v }).eq("id", l.id); if (error) { l.responsavel_id = pv; render(); toast("Não consegui trocar", error.message); } };
   if ($("#d-assume")) $("#d-assume").onclick = () => assume(l.id);
+  if ($("#d-edit")) $("#d-edit").onclick = () => editContactModal(l);
   document.querySelectorAll("[data-act]").forEach((b) => (b.onclick = () => (b.dataset.act === "reuniao_agendada" ? closerModal(l) : actModal(l, b.dataset.act))));
   const n = $("#d-notas");
   n.onblur = async () => { if ((l.notas || "") === n.value) return; const pv = l.notas, v = n.value; l.notas = v; $("#d-nst").textContent = "Salvando…"; const { error } = await sb.from("leads").update({ notas: v }).eq("id", l.id); if (error) l.notas = pv; const st = $("#d-nst"); if (st) st.textContent = error ? "Não consegui salvar: " + error.message : "✓ Salvo"; };
@@ -756,6 +757,30 @@ function renderDrawer() {
 }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (!$("#modal").hidden) $("#modal").hidden = true; else if (!$("#drawer").hidden) closeLead(); } });
 
+function editContactModal(l) {
+  const f = (id, lb, val, attrs = "") => `<div style="flex:1;min-width:150px"><label for="${id}">${lb}</label><input id="${id}" value="${esc(val ?? "")}" ${attrs}></div>`;
+  openModal(`<form id="ec"><h2>✏️ Editar contato</h2><p class="small muted" style="margin-top:-6px">Dica: coloque o nome da pessoa e a empresa juntos, por exemplo "João — Auto Center Silva".</p>
+    <div class="row">${f("ec-n", "Nome *", l.nome, 'required maxlength="120" autocomplete="off"')}</div>
+    <div class="row">${f("ec-w", "WhatsApp", l.whatsapp, 'inputmode="tel" maxlength="30" placeholder="(44) 99999-9999"')}${f("ec-i", "Instagram (sem @)", l.instagram, 'maxlength="60"')}</div>
+    <div class="row">${f("ec-c", "Cargo", l.cargo, 'maxlength="80"')}${f("ec-s", "Segmento", l.segmento, 'maxlength="80"')}</div>
+    <div id="ec-e" class="err"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:10px"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn pri">Salvar</button></div></form>`, () => {
+    $("#ec-n").focus();
+    $("#ec").onsubmit = async (e) => {
+      e.preventDefault();
+      const nome = $("#ec-n").value.trim();
+      if (!nome) { $("#ec-e").textContent = "Digite o nome."; return; }
+      let w = $("#ec-w").value.replace(/\D/g, "");
+      if (w && (w.length === 10 || w.length === 11)) w = "55" + w;
+      if (w && (w.length < 12 || w.length > 13)) { $("#ec-e").textContent = "Telefone inválido. Use DDD + número."; return; }
+      const nv = { nome: nome.slice(0, 120), whatsapp: w || l.whatsapp, instagram: $("#ec-i").value.trim().replace(/^@/, "") || null, cargo: $("#ec-c").value.trim() || null, segmento: $("#ec-s").value.trim() || null };
+      const prev = { nome: l.nome, whatsapp: l.whatsapp, instagram: l.instagram, cargo: l.cargo, segmento: l.segmento };
+      closeModal(); Object.assign(l, nv); render();
+      const { error } = await sb.from("leads").update(nv).eq("id", l.id);
+      if (error) { Object.assign(l, prev); render(); toast("Não consegui salvar", error.message); } else toast("✅ Contato atualizado", nv.nome);
+    };
+  });
+}
 function waCheck(l) {
   const n = waHojeMeu(), over = n >= WA_LIMIT, ligou = atvOf(l.id).some((a) => a.tipo === "ligacao");
   return `<div class="wacheck${over ? " over" : ""}"><div class="row" style="justify-content:space-between"><b>Antes de enviar</b><span class="tag ${over ? "red" : n >= WA_LIMIT - 5 ? "" : "g"}">Hoje: ${n}/${WA_LIMIT} WhatsApps</span></div>
