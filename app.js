@@ -82,7 +82,7 @@ const waLink = (num, text) => `https://wa.me/${encodeURIComponent(String(num || 
 const icsDt = (iso) => new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 function gcalUrl(l, obs, closerNome) {
   const ini = l.reuniao_em, fim = new Date(new Date(ini).getTime() + 3600000).toISOString();
-  const det = ["Lead: " + l.nome, "WhatsApp: " + phoneFmt(l.whatsapp) + (l.whatsapp ? " (https://wa.me/" + String(l.whatsapp).replace(/\D/g, "") + ")" : ""), l.segmento ? "Segmento: " + l.segmento : "", l.faturamento ? "Faturamento: " + l.faturamento : "", closerNome ? "Closer: " + closerNome : "", obs ? "Obs: " + obs : "", "CRM: https://ataynaramott-cmd.github.io/my7-crm/"].filter(Boolean).join("\n");
+  const det = ["Lead: " + l.nome + (l.empresa && l.empresa !== l.nome ? " (" + l.empresa + ")" : ""), "WhatsApp: " + phoneFmt(l.whatsapp) + (l.whatsapp ? " (https://wa.me/" + String(l.whatsapp).replace(/\D/g, "") + ")" : ""), l.segmento ? "Segmento: " + l.segmento : "", l.faturamento ? "Faturamento: " + l.faturamento : "", closerNome ? "Closer: " + closerNome : "", obs ? "Obs: " + obs : "", "CRM: https://ataynaramott-cmd.github.io/my7-crm/"].filter(Boolean).join("\n");
   return "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + encodeURIComponent("Reunião My7 — " + l.nome) + "&dates=" + icsDt(ini) + "/" + icsDt(fim) + "&details=" + encodeURIComponent(det) + "&ctz=America/Sao_Paulo";
 }
 const phoneFmt = (w) => { const d = String(w || "").replace(/^55/, ""); return d.length >= 10 ? `(${d.slice(0, 2)}) ${d.slice(2, d.length - 4)}-${d.slice(-4)}` : w; };
@@ -492,7 +492,7 @@ function leadCard(l) {
   const acts = atvOf(l.id), c = counts(acts), cad = cadActive(l, acts) ? Math.min(cadDay(l), 6) : null;
   const resp = l.responsavel_id ? `${AV.svg(prof(l.responsavel_id) && prof(l.responsavel_id).avatar, 20)} ${esc(first(profName(l.responsavel_id)))}` : `<button class="btn sm" data-stop data-assume="${esc(l.id)}">Assumir lead</button>`;
   return `<div class="lc ${isLate(l) ? "late" : ""}" draggable="true" data-drag="${esc(l.id)}" data-lead="${esc(l.id)}" role="button" tabindex="0">
-    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="nm">${esc(l.nome)}</span>${clBadge(l)}</div>${srcTags(l)}
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="nm">${esc(l.nome)}</span>${clBadge(l)}</div>${l.empresa && l.empresa !== l.nome ? `<div class="tiny dim">🏢 ${esc(l.empresa)}</div>` : ""}${srcTags(l)}
     <div class="meta"><span>${esc(l.segmento || "—")}</span><span>${esc(l.faturamento || "")}</span>${l.completo || l.origem === "prospeccao" ? "" : `<span class="tag">Incompleto · P${l.ultima_etapa}</span>`}</div>
     <div class="meta"><span>⏱ No funil há ${since(ts(l.created_at))}</span><span>Nesta etapa há ${since(ts(l.status_alterado_em || l.created_at))}</span></div>
     ${l.status === "reuniao" && l.reuniao_em ? `<div class="meta"><span class="tag g">📅 ${esc(fmt(l.reuniao_em))}</span>${l.sdr_id ? `<span>SDR: ${esc(first(profName(l.sdr_id)))}</span>` : ""}</div>` : ""}
@@ -503,7 +503,7 @@ function leadCard(l) {
 function boardLeads() {
   const q = String(S.boardQ || "").trim().toLowerCase(), qd = q.replace(/\D/g, "");
   return S.leads.filter((l) => (!S.boardMine || l.responsavel_id === S.me.id) && (!S.boardClasse || l.classe === S.boardClasse)
-    && (!q || [l.nome, l.instagram, l.segmento, l.cargo].some((v) => String(v || "").toLowerCase().includes(q)) || (qd.length >= 3 && String(l.whatsapp || "").replace(/\D/g, "").includes(qd))));
+    && (!q || [l.nome, l.empresa, l.instagram, l.segmento, l.cargo].some((v) => String(v || "").toLowerCase().includes(q)) || (qd.length >= 3 && String(l.whatsapp || "").replace(/\D/g, "").includes(qd))));
 }
 function vFunil() {
   const L = boardLeads();
@@ -565,7 +565,7 @@ const bindFria = () => document.querySelectorAll("[data-react]").forEach((b) => 
 /* ================= LEADS (LISTA) ================= */
 function filteredLeads() {
   const f = S.filters, q = f.q.trim().toLowerCase();
-  let L = S.leads.filter((l) => (!q || [l.nome, l.whatsapp, l.instagram, l.segmento].some((v) => String(v || "").toLowerCase().includes(q)))
+  let L = S.leads.filter((l) => (!q || [l.nome, l.empresa, l.whatsapp, l.instagram, l.segmento].some((v) => String(v || "").toLowerCase().includes(q)))
     && (!f.classe || l.classe === f.classe) && (!f.status || l.status === f.status)
     && (!f.comp || String(!!l.completo) === f.comp) && (!f.resp || (f.resp === "sem" ? !l.responsavel_id : l.responsavel_id === f.resp)));
   const s = { recentes: (a, b) => ts(b.created_at) - ts(a.created_at), antigos: (a, b) => ts(a.created_at) - ts(b.created_at), score: (a, b) => b.score - a.score };
@@ -583,7 +583,7 @@ function vLeads() {
     <select id="f-resp">${opt([["", "Todos os responsáveis"], ["sem", "Sem responsável"], ...S.profiles.map((p) => [p.id, p.nome || p.email])], f.resp)}</select>
     <select id="f-sort">${opt([["recentes", "Mais recentes"], ["antigos", "Mais antigos"], ["score", "Maior score"]], f.sort)}</select>
   </div>
-  <section class="card">${L.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Lead</th><th>Classe</th><th>Cargo</th><th>Segmento</th><th>Faturamento</th><th>Etapa</th><th>Responsável</th><th>No funil há</th></tr></thead><tbody>${L.map((l) => `<tr class="click" data-lead="${esc(l.id)}"><td><b>${esc(l.nome)}</b>${l.completo ? "" : ` <span class="tag">Incompleto · P${l.ultima_etapa}</span>`}<div class="tiny dim">${esc(phoneFmt(l.whatsapp))}</div></td><td>${clBadge(l)}</td><td>${esc(l.cargo || "—")}</td><td>${esc(l.segmento || "—")}</td><td>${esc(l.faturamento || "—")}</td><td>${esc(stLabel(l.status))}</td><td>${esc(profName(l.responsavel_id))}</td><td>${since(ts(l.created_at))}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Nenhum lead com esses filtros.</div>`}</section>`;
+  <section class="card">${L.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Lead</th><th>Classe</th><th>Cargo</th><th>Segmento</th><th>Faturamento</th><th>Etapa</th><th>Responsável</th><th>No funil há</th></tr></thead><tbody>${L.map((l) => `<tr class="click" data-lead="${esc(l.id)}"><td><b>${esc(l.nome)}</b>${l.empresa && l.empresa !== l.nome ? ` <span class="tiny dim">· ${esc(l.empresa)}</span>` : ""}${l.completo ? "" : ` <span class="tag">Incompleto · P${l.ultima_etapa}</span>`}<div class="tiny dim">${esc(phoneFmt(l.whatsapp))}</div></td><td>${clBadge(l)}</td><td>${esc(l.cargo || "—")}</td><td>${esc(l.segmento || "—")}</td><td>${esc(l.faturamento || "—")}</td><td>${esc(stLabel(l.status))}</td><td>${esc(profName(l.responsavel_id))}</td><td>${since(ts(l.created_at))}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Nenhum lead com esses filtros.</div>`}</section>`;
 }
 binders.leads = () => {
   ["q", "classe", "status", "comp", "resp", "sort"].forEach((k) => {
@@ -726,7 +726,7 @@ function renderDrawer() {
   const oldPane = $("#drawer .pane"), paneY = oldPane && oldPane.dataset.lead === l.id ? oldPane.scrollTop : 0;
   const cadHtml = `<div class="cad">${[1, 2, 3, 4, 5].map((d) => `<div class="${active && d === day ? "today" : d < day ? "past" : ""}"><b>D${d}${active && d === day ? " · hoje" : ""}</b>${CAD[d].map(([t, lb]) => `${cadDone(l, acts, d, t) ? "✅" : active && d < day ? "⚠️" : "⬜"} ${esc(lb)}`).join("<br>")}</div>`).join("")}</div>`;
   $("#drawer").innerHTML = `<div class="pane" data-lead-pane="1" data-lead="${esc(l.id)}" role="dialog" aria-modal="true" aria-label="Lead ${esc(l.nome)}">
-    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div><h1 style="font-size:26px">${esc(l.nome)}</h1><div class="row" style="margin-top:6px">${clBadge(l)}${srcTags(l)}<span class="tag">${esc(CLASSE_TXT[l.classe] || "")}</span>${l.completo ? "" : `<span class="tag">Incompleto — parou na pergunta ${l.ultima_etapa}</span>`}</div></div><button class="btn sm ghost" id="dx" aria-label="Fechar">✕</button></div>
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div><h1 style="font-size:26px">${esc(l.nome)}</h1>${l.empresa && l.empresa !== l.nome ? `<div class="muted" style="margin-top:2px">🏢 ${esc(l.empresa)}</div>` : ""}<div class="row" style="margin-top:6px">${clBadge(l)}${srcTags(l)}<span class="tag">${esc(CLASSE_TXT[l.classe] || "")}</span>${l.completo ? "" : `<span class="tag">Incompleto — parou na pergunta ${l.ultima_etapa}</span>`}</div></div><button class="btn sm ghost" id="dx" aria-label="Fechar">✕</button></div>
     <div class="row" style="margin-top:14px"><a class="btn wa" href="${esc(waLink(l.whatsapp))}" target="_blank" rel="noopener">💬 ${esc(phoneFmt(l.whatsapp))}</a>${l.instagram ? `<a class="btn" href="https://instagram.com/${encodeURIComponent(l.instagram)}" target="_blank" rel="noopener">📸 @${esc(l.instagram)}</a>` : ""}<button class="btn" id="d-edit">✏️ Editar contato</button></div>
     <div class="counters" style="margin-top:14px"><span><b>${since(ts(l.created_at))}</b><br>no funil</span><span><b>${since(ts(l.status_alterado_em || l.created_at))}</b><br>nesta etapa</span><span><b>${c.lig}</b><br>ligações</span><span><b>${c.wpp}</b><br>mensagens</span><span><b>${c.tot}</b><br>tentativas</span></div>
     <div class="sec"><div class="row"><div style="flex:1;min-width:160px"><label for="d-st">Etapa</label><select id="d-st">${STATUS_ALL.map(([k, lb]) => `<option value="${k}" ${l.status === k ? "selected" : ""}>${lb}</option>`).join("")}</select></div>
@@ -759,8 +759,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (!$("
 
 function editContactModal(l) {
   const f = (id, lb, val, attrs = "") => `<div style="flex:1;min-width:150px"><label for="${id}">${lb}</label><input id="${id}" value="${esc(val ?? "")}" ${attrs}></div>`;
-  openModal(`<form id="ec"><h2>✏️ Editar contato</h2><p class="small muted" style="margin-top:-6px">Dica: coloque o nome da pessoa e a empresa juntos, por exemplo "João — Auto Center Silva".</p>
-    <div class="row">${f("ec-n", "Nome *", l.nome, 'required maxlength="120" autocomplete="off"')}</div>
+  openModal(`<form id="ec"><h2>✏️ Editar contato</h2><div class="row">${f("ec-n", "Nome da pessoa *", l.nome, 'required maxlength="120" autocomplete="off"')}${f("ec-e2", "Empresa", l.empresa, 'maxlength="120" autocomplete="off"')}</div>
     <div class="row">${f("ec-w", "WhatsApp", l.whatsapp, 'inputmode="tel" maxlength="30" placeholder="(44) 99999-9999"')}${f("ec-i", "Instagram (sem @)", l.instagram, 'maxlength="60"')}</div>
     <div class="row">${f("ec-c", "Cargo", l.cargo, 'maxlength="80"')}${f("ec-s", "Segmento", l.segmento, 'maxlength="80"')}</div>
     <div id="ec-e" class="err"></div>
@@ -773,8 +772,8 @@ function editContactModal(l) {
       let w = $("#ec-w").value.replace(/\D/g, "");
       if (w && (w.length === 10 || w.length === 11)) w = "55" + w;
       if (w && (w.length < 12 || w.length > 13)) { $("#ec-e").textContent = "Telefone inválido. Use DDD + número."; return; }
-      const nv = { nome: nome.slice(0, 120), whatsapp: w || l.whatsapp, instagram: $("#ec-i").value.trim().replace(/^@/, "") || null, cargo: $("#ec-c").value.trim() || null, segmento: $("#ec-s").value.trim() || null };
-      const prev = { nome: l.nome, whatsapp: l.whatsapp, instagram: l.instagram, cargo: l.cargo, segmento: l.segmento };
+      const nv = { nome: nome.slice(0, 120), empresa: $("#ec-e2").value.trim().slice(0, 120) || null, whatsapp: w || l.whatsapp, instagram: $("#ec-i").value.trim().replace(/^@/, "") || null, cargo: $("#ec-c").value.trim() || null, segmento: $("#ec-s").value.trim() || null };
+      const prev = { nome: l.nome, empresa: l.empresa, whatsapp: l.whatsapp, instagram: l.instagram, cargo: l.cargo, segmento: l.segmento };
       closeModal(); Object.assign(l, nv); render();
       const { error } = await sb.from("leads").update(nv).eq("id", l.id);
       if (error) { Object.assign(l, prev); render(); toast("Não consegui salvar", error.message); } else toast("✅ Contato atualizado", nv.nome);
