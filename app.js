@@ -515,7 +515,7 @@ function leadCard(l) {
 const PESSOAS = [["adriel", "Adriel"], ["anderson", "Anderson"], ["raymara", "Raymara (SDR)"]];
 const normNome = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 const pessoaId = (k) => { const p = (S.profiles || []).find((x) => normNome(x.nome || x.email).startsWith(k)); return p ? p.id : null; };
-const pessoaOk = (l, k) => { if (!k) return true; const id = pessoaId(k); return !!id && (l.responsavel_id === id || (k === "raymara" && l.sdr_id === id)); };
+const pessoaOk = (l, k) => { if (!k) return true; if (k === "ligacoes") return !!l.ligacao_em; const id = pessoaId(k); return !!id && (l.responsavel_id === id || (k === "raymara" && l.sdr_id === id)); };
 function boardLeads() {
   const q = String(S.boardQ || "").trim().toLowerCase(), qd = q.replace(/\D/g, "");
   return S.leads.filter((l) => (!S.boardMine || l.responsavel_id === S.me.id) && (!S.boardClasse || l.classe === S.boardClasse) && telOk(l, S.phoneF) && pessoaOk(l, S.boardPessoa)
@@ -523,7 +523,12 @@ function boardLeads() {
 }
 function vFunil() {
   const L = boardLeads();
-  const abas = `<div class="chips" style="margin:0 0 12px" role="tablist"><button class="chip ${!S.boardPessoa ? "on" : ""}" data-bp="">Todos <span class="tiny dim">${S.leads.length}</span></button>${PESSOAS.map(([k, nm]) => `<button class="chip ${S.boardPessoa === k ? "on" : ""}" data-bp="${k}" role="tab">${nm} <span class="tiny dim">${S.leads.filter((l) => pessoaOk(l, k)).length}</span></button>`).join("")}</div>${S.boardPessoa && !pessoaId(S.boardPessoa) ? `<p class="tiny dim" style="margin:-4px 0 10px">${esc(PESSOAS.find((p) => p[0] === S.boardPessoa)[1])} ainda não tem conta no CRM. Quando ela se cadastrar e for aprovada na aba Equipe, os leads dela aparecem aqui.</p>` : ""}`;
+  const abas = `<div class="chips" style="margin:0 0 12px" role="tablist"><button class="chip ${!S.boardPessoa ? "on" : ""}" data-bp="">Todos <span class="tiny dim">${S.leads.length}</span></button>${PESSOAS.map(([k, nm]) => `<button class="chip ${S.boardPessoa === k ? "on" : ""}" data-bp="${k}" role="tab">${nm} <span class="tiny dim">${S.leads.filter((l) => pessoaOk(l, k)).length}</span></button>`).join("")}<button class="chip ${S.boardPessoa === "ligacoes" ? "on" : ""}" data-bp="ligacoes" role="tab">📞 Ligações agendadas <span class="tiny dim">${S.leads.filter((l) => l.ligacao_em).length}</span></button></div>${S.boardPessoa && S.boardPessoa !== "ligacoes" && !pessoaId(S.boardPessoa) ? `<p class="tiny dim" style="margin:-4px 0 10px">${esc(PESSOAS.find((p) => p[0] === S.boardPessoa)[1])} ainda não tem conta no CRM. Quando ela se cadastrar e for aprovada na aba Equipe, os leads dela aparecem aqui.</p>` : ""}`;
+  if (S.boardPessoa === "ligacoes") {
+    const R = S.leads.filter((l) => l.ligacao_em && (!S.boardMine || l.responsavel_id === S.me.id)).sort((a, b) => ts(a.ligacao_em) - ts(b.ligacao_em)), agora = Date.now();
+    return abas + `<h1>📞 Ligações agendadas <span class="muted" style="font-size:18px">${R.length}</span></h1><p class="muted">Em ordem de horário. Clique no lead para abrir a ficha, ligar ou remarcar.</p>
+    <section class="card">${R.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Quando</th><th>Lead</th><th>Telefone</th><th>Etapa</th><th>Responsável</th></tr></thead><tbody>${R.map((l) => { const t = ts(l.ligacao_em), atr = t < agora - 30 * 60e3; return `<tr class="click" data-lead="${esc(l.id)}"><td><span class="tag ${atr ? "red" : "yel"}">📞 ${esc(fmt(l.ligacao_em))}${atr ? " · atrasada" : t < agora ? " · agora" : ""}</span></td><td><b>${esc(l.nome)}</b>${l.empresa && l.empresa !== l.nome ? ` <span class="tiny dim">· ${esc(l.empresa)}</span>` : ""}</td><td>${phoneIco(l.whatsapp)} ${esc(phoneFmt(l.whatsapp))}</td><td>${esc(stLabel(l.status))}</td><td>${esc(profName(l.responsavel_id))}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">Nenhuma ligação agendada. Abra um lead e clique em "📞 Agendar ligação".</div>`}</section>`;
+  }
   return abas + `<div class="row" style="justify-content:space-between;margin-bottom:12px"><div class="row"><h1>Funil</h1><button class="btn sm pri" data-novolead>+ Novo lead</button></div>
     <div class="chips"><button class="chip ${!S.boardMine ? "on" : ""}" id="bm0">Todos</button><button class="chip ${S.boardMine ? "on" : ""}" id="bm1">Meus leads</button>
     ${["", "A", "B", "C", "D"].map((c) => `<button class="chip ${S.boardClasse === c ? "on" : ""}" data-bc="${c}">${c || "Todas as classes"}</button>`).join("")}</div></div>
