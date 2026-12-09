@@ -539,12 +539,17 @@ function vFunil() {
     <div class="chips" style="margin:0 0 8px">${telChips(S.phoneF, "data-bt")}</div>
     <div style="margin:0 0 8px;display:flex;gap:8px;align-items:center"><input id="f-bq" type="search" autocomplete="off" placeholder="🔍 Buscar no funil por nome ou telefone" value="${esc(S.boardQ || "")}" style="flex:1;max-width:420px">${S.boardQ ? `<span class="tiny muted">${L.length} encontrado${L.length === 1 ? "" : "s"}</span>` : ""}</div>
     <p class="tiny dim" style="margin:-6px 0 12px">Arraste os cards entre as colunas ou abra o lead para mudar a etapa. Borda vermelha = lead novo sem contato há mais de 15 min.</p>
-    </div><div class="board">${STATUS.map(([k, lb]) => {
+    <div class="hs-top" id="hs-top" aria-hidden="true"><div id="hs-in"></div></div></div><div class="board">${STATUS.map(([k, lb]) => {
       const items = L.filter((l) => l.status === k).sort((a, b) => (k === "novo" ? classRank[a.classe] - classRank[b.classe] || ts(a.created_at) - ts(b.created_at) : ts(b.status_alterado_em) - ts(a.status_alterado_em)));
       return `<section class="col" data-drop="${k}"><h3><span>${lb}</span><span class="muted">${items.length}</span></h3><div class="colbody">${items.slice(0, S.colLim[k] || 40).map(leadCard).join("") || `<div class="empty">Vazio</div>`}${items.length > (S.colLim[k] || 40) ? `<button class="btn sm ghost" style="width:100%" data-more="${k}">Mostrar mais (${items.length - (S.colLim[k] || 40)})</button>` : ""}</div></section>`;
     }).join("")}</div>`;
 }
 binders.funil = () => {
+  { const b = $(".board"), t = $("#hs-top"), i = $("#hs-in");
+    if (b && t && i) { let lock = 0; const w = () => { i.style.width = b.scrollWidth + "px"; t.style.display = b.scrollWidth > b.clientWidth + 2 ? "" : "none"; }; w(); setTimeout(w, 150);
+      b.addEventListener("scroll", () => { if (lock) { lock = 0; return; } if (t.scrollLeft !== b.scrollLeft) { lock = 1; t.scrollLeft = b.scrollLeft; } });
+      t.addEventListener("scroll", () => { if (lock) { lock = 0; return; } if (b.scrollLeft !== t.scrollLeft) { lock = 1; b.scrollLeft = t.scrollLeft; } });
+      window.addEventListener("resize", w, { passive: true }); } }
   { const t = $(".top"); if (t) document.documentElement.style.setProperty("--navh", t.offsetHeight + "px"); }
   { const el = $("#f-bq"); let tmr = 0; el.addEventListener("input", () => { S.boardQ = el.value; clearTimeout(tmr); tmr = setTimeout(render, 90); }); }
   $("#bm0").onclick = () => { S.boardMine = false; render(); };
