@@ -317,12 +317,17 @@ function renderPending(kind) {
 
 /* ================= ROTAS & SHELL ================= */
 const VIEWS = [["painel", "Painel"], ["funil", "Funil"], ["fria", "🧊 Lista fria"], ["leads", "Leads"], ["ganhos", "🏆 Ganhos"], ["contratos", "📄 Contratos"], ["anuncios", "📊 Anúncios"], ["whatsapp", "💬 WhatsApp"], ["equipe", "Equipe"], ["avatar", "Meu avatar"]];
+const mq = window.matchMedia("(max-width:760px)");
+const isMob = () => mq.matches;
+const MOB_HIDE = new Set(["whatsapp", "anuncios"]); // no celular: sem conexão do WhatsApp e sem relatórios de anúncios
+mq.addEventListener && mq.addEventListener("change", () => { if (MOB_HIDE.has(S.view) && mq.matches) S.view = "painel"; render(); });
 const ADMIN_VIEWS = new Set(["ganhos", "contratos", "anuncios", "equipe"]);
 function route(noRender) {
   const h = (location.hash || "#painel").slice(1);
   S.view = VIEWS.some((v) => v[0] === h) ? h : "painel";
   S.mais = false;
   if (ADMIN_VIEWS.has(S.view) && !isAdmin()) S.view = "painel";
+  if (isMob() && MOB_HIDE.has(S.view)) S.view = "painel";
   if (!noRender) render();
 }
 function shell(inner) {
@@ -333,7 +338,7 @@ function shell(inner) {
     return `<a href="#${k}" class="${S.view === k ? "on" : ""}">${lb}${b}</a>`;
   }).join("");
   // Celular: barra fixa embaixo com as abas principais + "Mais" (as outras abas, alertas e sair).
-  const vis = VIEWS.filter((v) => !ADMIN_VIEWS.has(v[0]) || isAdmin());
+  const vis = VIEWS.filter((v) => (!ADMIN_VIEWS.has(v[0]) || isAdmin()) && !(isMob() && MOB_HIDE.has(v[0])));
   const prim = ["painel", "funil", "leads", isAdmin() ? "ganhos" : "fria"];
   const ICON = { whatsapp: "💬", painel: "🏠", funil: "🎯", fria: "🧊", leads: "👥", ganhos: "🏆", contratos: "📄", anuncios: "📊", equipe: "🧑‍🤝‍🧑", avatar: "🙂" };
   const NOME = { fria: "Lista fria", ganhos: "Ganhos", contratos: "Contratos", anuncios: "Anúncios", avatar: "Meu avatar" };
@@ -1291,7 +1296,7 @@ function novoLeadModal(alerta) {
 const WA_ST = { WORKING: ["🟢", "WhatsApp conectado"], SCAN_QR_CODE: ["🟡", "Escaneie o QR code"], STARTING: ["🟡", "Conectando…"], FAILED: ["🔴", "WhatsApp com falha"], STOPPED: ["🔴", "WhatsApp parado"], DESCONECTADO: ["⚪", "WhatsApp não conectado"] };
 function waSt() { const w = S.wa; if (!w) return null; let st = w.status || "DESCONECTADO"; if (st === "WORKING" && w.ultimo_evento_em && Date.now() - ts(w.ultimo_evento_em) > 36 * H) st = "WORKING"; return WA_ST[st] || ["⚪", "WhatsApp: " + st]; }
 function waChip() {
-  const st = waSt(); if (!st) return "";
+  const st = waSt(); if (!st || isMob()) return "";
   return `<a href="#whatsapp" class="wachip" title="${esc(st[1])}">${st[0]}<span>${esc(st[1])}</span></a>`;
 }
 const WA_TEXTO_BASE = `🚗 DONO DE OFICINA MECÂNICA 
