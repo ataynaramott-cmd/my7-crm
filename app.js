@@ -45,7 +45,7 @@ const CLASSE_TXT = { A: "Prioridade máxima", B: "Boa oportunidade", C: "Nutrir"
 /* ================= ESTADO ================= */
 const S = {
   session: null, me: null, profile: null, role: null, active: false,
-  leads: [], atv: [], profiles: [], team: [], closers: [], ganhos: [], contratos: [], ads: [], integ: null, alertas: [], wa: null, waMsgs: {}, waDraft: {}, phoneF: "", waCont: null,
+  leads: [], atv: [], profiles: [], team: [], closers: [], ganhos: [], contratos: [], ads: [], integ: null, alertas: [], wa: null, waMsgs: {}, waDraft: {}, colLim: {}, phoneF: "", waCont: null,
   period: "7d", view: "painel", drawer: null, known: new Set(), loaded: false,
   filters: { q: "", tel: "", classe: "", status: "", comp: "", resp: "", sort: "recentes" },
   boardMine: false, boardClasse: "", unseen: 0,
@@ -124,7 +124,11 @@ function updateTitle() { document.title = (S.unseen ? `(${S.unseen}) ` : "") + "
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { S.unseen = 0; updateTitle(); } });
 
 /* ================= LÓGICA DE LEAD ================= */
-const atvOf = (id) => S.atv.filter((a) => a.lead_id === id);
+let _am = null, _aa = null, _an = -1;
+const atvOf = (id) => {
+  if (_aa !== S.atv || _an !== S.atv.length) { _am = new Map(); for (const a of S.atv) { const r = _am.get(a.lead_id); if (r) r.push(a); else _am.set(a.lead_id, [a]); } _aa = S.atv; _an = S.atv.length; }
+  return _am.get(id) || [];
+};
 const cadBase = (l) => Math.max(ts(l.created_at), ts(l.reativado_em));
 const cadDay = (l) => Math.floor((Date.now() - cadBase(l)) / D) + 1;
 function hadContact(l, acts = atvOf(l.id)) { return acts.some((a) => a.tipo === "resposta_lead" || (a.tipo === "ligacao" && a.resultado === "atendeu")); }
@@ -537,14 +541,15 @@ function vFunil() {
     <p class="tiny dim" style="margin:-6px 0 12px">Arraste os cards entre as colunas ou abra o lead para mudar a etapa. Borda vermelha = lead novo sem contato há mais de 15 min.</p>
     </div><div class="board">${STATUS.map(([k, lb]) => {
       const items = L.filter((l) => l.status === k).sort((a, b) => (k === "novo" ? classRank[a.classe] - classRank[b.classe] || ts(a.created_at) - ts(b.created_at) : ts(b.status_alterado_em) - ts(a.status_alterado_em)));
-      return `<section class="col" data-drop="${k}"><h3><span>${lb}</span><span class="muted">${items.length}</span></h3><div class="colbody">${items.map(leadCard).join("") || `<div class="empty">Vazio</div>`}</div></section>`;
+      return `<section class="col" data-drop="${k}"><h3><span>${lb}</span><span class="muted">${items.length}</span></h3><div class="colbody">${items.slice(0, S.colLim[k] || 40).map(leadCard).join("") || `<div class="empty">Vazio</div>`}${items.length > (S.colLim[k] || 40) ? `<button class="btn sm ghost" style="width:100%" data-more="${k}">Mostrar mais (${items.length - (S.colLim[k] || 40)})</button>` : ""}</div></section>`;
     }).join("")}</div>`;
 }
 binders.funil = () => {
   { const t = $(".top"); if (t) document.documentElement.style.setProperty("--navh", t.offsetHeight + "px"); }
-  { const el = $("#f-bq"); let tmr = 0; el.addEventListener("input", () => { S.boardQ = el.value; clearTimeout(tmr); tmr = setTimeout(render, 180); }); }
+  { const el = $("#f-bq"); let tmr = 0; el.addEventListener("input", () => { S.boardQ = el.value; clearTimeout(tmr); tmr = setTimeout(render, 90); }); }
   $("#bm0").onclick = () => { S.boardMine = false; render(); };
   $("#bm1").onclick = () => { S.boardMine = true; render(); };
+  document.querySelectorAll("[data-more]").forEach((b) => (b.onclick = () => { const k = b.dataset.more; S.colLim[k] = (S.colLim[k] || 40) + 60; render(); }));
   document.querySelectorAll("[data-bp]").forEach((b) => (b.onclick = () => { S.boardPessoa = b.dataset.bp; render(); }));
   document.querySelectorAll("[data-bt]").forEach((b) => (b.onclick = () => { S.phoneF = b.dataset.bt; render(); }));
   document.querySelectorAll("[data-bc]").forEach((b) => (b.onclick = () => { S.boardClasse = b.dataset.bc; render(); }));
@@ -617,7 +622,7 @@ binders.leads = () => {
   ["q", "tel", "classe", "status", "comp", "resp", "sort"].forEach((k) => {
     const el = $("#f-" + k);
     let tmr = 0;
-    el.addEventListener(k === "q" ? "input" : "change", () => { S.filters[k] = el.value; clearTimeout(tmr); tmr = setTimeout(render, k === "q" ? 180 : 0); });
+    el.addEventListener(k === "q" ? "input" : "change", () => { S.filters[k] = el.value; clearTimeout(tmr); tmr = setTimeout(render, k === "q" ? 90 : 0); });
   });
   $("#csv").onclick = () => {
     const cols = ["created_at", "nome", "whatsapp", "cargo", "segmento", "faturamento", "instagram", "score", "classe", "status", "completo", "ultima_etapa", "origem", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "primeiro_contato_em", "notas"];
@@ -743,7 +748,7 @@ async function reactivate(id) {
 
 /* ================= DRAWER DO LEAD ================= */
 function openLead(id) { S.drawer = id; $("#drawer").hidden = false; renderDrawer(); document.body.style.overflow = "hidden"; }
-function closeLead() { S.drawer = null; $("#drawer").hidden = true; document.body.style.overflow = ""; render(); }
+function closeLead() { S.drawer = null; $("#drawer").hidden = true; document.body.style.overflow = ""; schedule(); }
 function renderDrawer() {
   const l = S.leads.find((x) => x.id === S.drawer); if (!l) { closeLead(); return; }
   const acts = atvOf(l.id), c = counts(acts), active = cadActive(l, acts), day = cadDay(l);
