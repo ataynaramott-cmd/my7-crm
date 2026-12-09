@@ -374,6 +374,7 @@ function bindShell() {
   };
   document.querySelectorAll("[data-lead]").forEach((el) => el.addEventListener("click", (e) => { if (e.target.closest("[data-stop]")) return; openLead(el.dataset.lead); }));
   document.querySelectorAll("[data-period]").forEach((b) => (b.onclick = () => { S.period = b.dataset.period; render(); }));
+  document.querySelectorAll("[data-editlead]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const l = S.leads.find((x) => x.id === b.dataset.editlead); if (l) editContactModal(l); }));
   document.querySelectorAll("[data-assume]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); assume(b.dataset.assume); }));
   document.querySelectorAll("[data-alreg]").forEach((b) => (b.onclick = () => novoLeadModal(S.alertas.find((a) => a.id === b.dataset.alreg) || null)));
   document.querySelectorAll("[data-aldis]").forEach((b) => (b.onclick = async () => {
@@ -492,7 +493,7 @@ function leadCard(l) {
   const acts = atvOf(l.id), c = counts(acts), cad = cadActive(l, acts) ? Math.min(cadDay(l), 6) : null;
   const resp = l.responsavel_id ? `${AV.svg(prof(l.responsavel_id) && prof(l.responsavel_id).avatar, 20)} ${esc(first(profName(l.responsavel_id)))}` : `<button class="btn sm" data-stop data-assume="${esc(l.id)}">Assumir lead</button>`;
   return `<div class="lc ${isLate(l) ? "late" : ""}" draggable="true" data-drag="${esc(l.id)}" data-lead="${esc(l.id)}" role="button" tabindex="0">
-    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="nm">${esc(l.nome)}</span>${clBadge(l)}</div>${l.empresa && l.empresa !== l.nome ? `<div class="tiny dim">🏢 ${esc(l.empresa)}</div>` : ""}${srcTags(l)}
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="nm">${esc(l.nome)}</span><span class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn sm ghost" data-stop data-editlead="${esc(l.id)}" title="Editar contato" aria-label="Editar contato">✏️</button>${clBadge(l)}</span></div>${l.empresa && l.empresa !== l.nome ? `<div class="tiny dim">🏢 ${esc(l.empresa)}</div>` : ""}${srcTags(l)}
     <div class="meta"><span>${esc(l.segmento || "—")}</span><span>${esc(l.faturamento || "")}</span>${l.completo || l.origem === "prospeccao" ? "" : `<span class="tag">Incompleto · P${l.ultima_etapa}</span>`}</div>
     <div class="meta"><span>⏱ No funil há ${since(ts(l.created_at))}</span><span>Nesta etapa há ${since(ts(l.status_alterado_em || l.created_at))}</span></div>
     ${l.status === "reuniao" && l.reuniao_em ? `<div class="meta"><span class="tag g">📅 ${esc(fmt(l.reuniao_em))}</span>${l.sdr_id ? `<span>SDR: ${esc(first(profName(l.sdr_id)))}</span>` : ""}</div>` : ""}
