@@ -503,9 +503,9 @@ function leadCard(l) {
   const acts = atvOf(l.id), c = counts(acts), cad = cadActive(l, acts) ? Math.min(cadDay(l), 6) : null;
   const resp = l.responsavel_id ? `${AV.svg(prof(l.responsavel_id) && prof(l.responsavel_id).avatar, 20)} ${esc(first(profName(l.responsavel_id)))}` : `<button class="btn sm" data-stop data-assume="${esc(l.id)}">Assumir lead</button>`;
   return `<div class="lc ${l.status === "reuniao" ? "reun" : l.ligacao_em ? "lig" : ""} ${isLate(l) ? "late" : ""}" draggable="true" data-drag="${esc(l.id)}" data-lead="${esc(l.id)}" role="button" tabindex="0">
-    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="nm">${esc(l.nome)}</span><span class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn sm ghost" data-stop data-editlead="${esc(l.id)}" title="Editar contato" aria-label="Editar contato">✏️</button>${clBadge(l)}</span></div>${l.empresa && l.empresa !== l.nome ? `<div class="tiny dim">🏢 ${esc(l.empresa)}</div>` : ""}<div class="tiny dim">${phoneIco(l.whatsapp)} ${esc(phoneFmt(l.whatsapp))}</div>${srcTags(l)}
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="nm">${esc(l.nome)}</span><span class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn sm ghost" data-stop data-editlead="${esc(l.id)}" title="Editar contato" aria-label="Editar contato">✏️</button>${clBadge(l)}</span></div><div class="tiny dim ln">${phoneIco(l.whatsapp)} ${esc(phoneFmt(l.whatsapp))}${l.empresa && l.empresa !== l.nome ? ` · 🏢 ${esc(l.empresa)}` : ""}</div>${srcTags(l)}
     <div class="meta"><span>${esc(l.segmento || "—")}</span><span>${esc(l.faturamento || "")}</span>${l.completo || l.origem === "prospeccao" ? "" : `<span class="tag">Incompleto · P${l.ultima_etapa}</span>`}</div>
-    <div class="meta"><span>⏱ No funil há ${since(ts(l.created_at))}</span><span>Nesta etapa há ${since(ts(l.status_alterado_em || l.created_at))}</span></div>
+    <div class="meta"><span>⏱ ${since(ts(l.created_at))} no funil · ${since(ts(l.status_alterado_em || l.created_at))} na etapa</span></div>
     ${l.ligacao_em ? `<div class="meta"><span class="tag yel">📞 Ligar ${esc(fmt(l.ligacao_em))}${ts(l.ligacao_em) < Date.now() - 30 * 60e3 ? " · atrasada" : ""}</span></div>` : ""}
     ${l.status === "reuniao" && l.reuniao_em ? `<div class="meta"><span class="tag g">📅 ${esc(fmt(l.reuniao_em))}</span>${l.sdr_id ? `<span>SDR: ${esc(first(profName(l.sdr_id)))}</span>` : ""}</div>` : ""}
     ${l.status === "fechado" && l.valor_fechado ? `<div class="meta"><span class="tag g">🏆 ${esc(brl(l.valor_fechado))}</span></div>` : ""}
@@ -529,18 +529,19 @@ function vFunil() {
     return abas + `<h1>📞 Ligações agendadas <span class="muted" style="font-size:18px">${R.length}</span></h1><p class="muted">Em ordem de horário. Clique no lead para abrir a ficha, ligar ou remarcar.</p>
     <section class="card">${R.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Quando</th><th>Lead</th><th>Telefone</th><th>Etapa</th><th>Responsável</th></tr></thead><tbody>${R.map((l) => { const t = ts(l.ligacao_em), atr = t < agora - 30 * 60e3; return `<tr class="click" data-lead="${esc(l.id)}"><td><span class="tag ${atr ? "red" : "yel"}">📞 ${esc(fmt(l.ligacao_em))}${atr ? " · atrasada" : t < agora ? " · agora" : ""}</span></td><td><b>${esc(l.nome)}</b>${l.empresa && l.empresa !== l.nome ? ` <span class="tiny dim">· ${esc(l.empresa)}</span>` : ""}</td><td>${phoneIco(l.whatsapp)} ${esc(phoneFmt(l.whatsapp))}</td><td>${esc(stLabel(l.status))}</td><td>${esc(profName(l.responsavel_id))}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">Nenhuma ligação agendada. Abra um lead e clique em "📞 Agendar ligação".</div>`}</section>`;
   }
-  return abas + `<div class="row" style="justify-content:space-between;margin-bottom:12px"><div class="row"><h1>Funil</h1><button class="btn sm pri" data-novolead>+ Novo lead</button></div>
+  return `<div class="ftop">` + abas + `<div class="row" style="justify-content:space-between;margin-bottom:8px"><div class="row"><h1>Funil</h1><button class="btn sm pri" data-novolead>+ Novo lead</button></div>
     <div class="chips"><button class="chip ${!S.boardMine ? "on" : ""}" id="bm0">Todos</button><button class="chip ${S.boardMine ? "on" : ""}" id="bm1">Meus leads</button>
     ${["", "A", "B", "C", "D"].map((c) => `<button class="chip ${S.boardClasse === c ? "on" : ""}" data-bc="${c}">${c || "Todas as classes"}</button>`).join("")}</div></div>
-    <div class="chips" style="margin:0 0 10px">${telChips(S.phoneF, "data-bt")}</div>
-    <div style="margin:0 0 12px;display:flex;gap:8px;align-items:center"><input id="f-bq" type="search" autocomplete="off" placeholder="🔍 Buscar no funil por nome ou telefone" value="${esc(S.boardQ || "")}" style="flex:1;max-width:420px">${S.boardQ ? `<span class="tiny muted">${L.length} encontrado${L.length === 1 ? "" : "s"}</span>` : ""}</div>
+    <div class="chips" style="margin:0 0 8px">${telChips(S.phoneF, "data-bt")}</div>
+    <div style="margin:0 0 8px;display:flex;gap:8px;align-items:center"><input id="f-bq" type="search" autocomplete="off" placeholder="🔍 Buscar no funil por nome ou telefone" value="${esc(S.boardQ || "")}" style="flex:1;max-width:420px">${S.boardQ ? `<span class="tiny muted">${L.length} encontrado${L.length === 1 ? "" : "s"}</span>` : ""}</div>
     <p class="tiny dim" style="margin:-6px 0 12px">Arraste os cards entre as colunas ou abra o lead para mudar a etapa. Borda vermelha = lead novo sem contato há mais de 15 min.</p>
-    <div class="board">${STATUS.map(([k, lb]) => {
+    </div><div class="board">${STATUS.map(([k, lb]) => {
       const items = L.filter((l) => l.status === k).sort((a, b) => (k === "novo" ? classRank[a.classe] - classRank[b.classe] || ts(a.created_at) - ts(b.created_at) : ts(b.status_alterado_em) - ts(a.status_alterado_em)));
       return `<section class="col" data-drop="${k}"><h3><span>${lb}</span><span class="muted">${items.length}</span></h3><div class="colbody">${items.map(leadCard).join("") || `<div class="empty">Vazio</div>`}</div></section>`;
     }).join("")}</div>`;
 }
 binders.funil = () => {
+  { const t = $(".top"); if (t) document.documentElement.style.setProperty("--navh", t.offsetHeight + "px"); }
   { const el = $("#f-bq"); let tmr = 0; el.addEventListener("input", () => { S.boardQ = el.value; clearTimeout(tmr); tmr = setTimeout(render, 180); }); }
   $("#bm0").onclick = () => { S.boardMine = false; render(); };
   $("#bm1").onclick = () => { S.boardMine = true; render(); };
