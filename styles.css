@@ -103,7 +103,7 @@ main{max-width:1400px;margin:auto;padding:20px max(3vw,14px) 60px}
 /* kanban */
 .board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(270px,1fr);gap:12px;overflow-x:auto;overflow-y:hidden;padding-bottom:12px;scroll-snap-type:x proximity}
 .col{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:10px;scroll-snap-align:start;display:flex;flex-direction:column}
-.colbody{height:calc(5 * 206px);overflow-y:auto;overflow-x:hidden;padding-right:4px;scrollbar-width:thin}
+.colbody{height:calc(4 * 206px);overflow-y:auto;overflow-x:hidden;padding-right:4px;scrollbar-width:thin}
 .colbody .empty{margin-top:8px}
 .col.over{border-color:var(--g);background:#0f1a13}
 .col h3{display:flex;justify-content:space-between;padding:4px 4px 10px}
