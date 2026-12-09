@@ -79,7 +79,7 @@ DECLARE
   ev text := b->>'event';
   p jsonb := b->'payload';
   v_me text; v_from_me boolean; v_jid text; v_tel text; v_nome text; v_txt text; v_lead public.leads; v_actor uuid; v_wa_id text; v_ts timestamptz;
-  ADMIN uuid := '00b2e854-541f-4137-ba5c-55df84f9ecfa';
+  ADMIN uuid := (SELECT user_id FROM public.user_roles WHERE role = 'admin' ORDER BY created_at LIMIT 1);
 BEGIN
   SELECT * INTO cfg FROM public.wa_config WHERE id = 'principal';
   IF cfg IS NULL OR hdr IS NULL OR coalesce(hdr->>'x-my7-token', '') <> cfg.token THEN RAISE EXCEPTION 'nao autorizado'; END IF;

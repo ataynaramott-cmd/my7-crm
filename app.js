@@ -1,7 +1,7 @@
 {
 /* ================= CONFIG ================= */
-const SB_URL = "https://c--742e4128-e066-4310-b34c-9afa77cd1aac-prod.lovable.cloud";
-const SB_KEY = "sb_publishable_mPlY7UIO58pkvCrlMpX3-Q_uPEVzP1e";
+const SB_URL = "https://rptcvgwgttqsfkeybmbf.supabase.co";
+const SB_KEY = "sb_publishable_6xJqgWL9YGJoE4yiuFSAlQ_oB6xAf--";
 const TZ = "America/Sao_Paulo";
 const H = 3600e3, D = 86400e3;
 
