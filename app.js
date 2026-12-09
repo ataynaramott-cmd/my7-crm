@@ -512,14 +512,19 @@ function leadCard(l) {
     <div class="foot">${resp}<span class="spacer"></span>${cad ? `<span class="tag ${cad > 5 ? "red" : "g"}">Cadência ${cad > 5 ? "vencida" : "D" + cad + "/5"}</span>` : ""}<span style="white-space:nowrap">📞 ${c.lig} · 💬 ${c.wpp}</span></div>
   </div>`;
 }
+const PESSOAS = [["adriel", "Adriel"], ["anderson", "Anderson"], ["raymara", "Raymara (SDR)"]];
+const normNome = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const pessoaId = (k) => { const p = (S.profiles || []).find((x) => normNome(x.nome || x.email).startsWith(k)); return p ? p.id : null; };
+const pessoaOk = (l, k) => { if (!k) return true; const id = pessoaId(k); return !!id && (l.responsavel_id === id || (k === "raymara" && l.sdr_id === id)); };
 function boardLeads() {
   const q = String(S.boardQ || "").trim().toLowerCase(), qd = q.replace(/\D/g, "");
-  return S.leads.filter((l) => (!S.boardMine || l.responsavel_id === S.me.id) && (!S.boardClasse || l.classe === S.boardClasse) && telOk(l, S.phoneF)
+  return S.leads.filter((l) => (!S.boardMine || l.responsavel_id === S.me.id) && (!S.boardClasse || l.classe === S.boardClasse) && telOk(l, S.phoneF) && pessoaOk(l, S.boardPessoa)
     && (!q || [l.nome, l.empresa, l.instagram, l.segmento, l.cargo].some((v) => String(v || "").toLowerCase().includes(q)) || (qd.length >= 3 && String(l.whatsapp || "").replace(/\D/g, "").includes(qd))));
 }
 function vFunil() {
   const L = boardLeads();
-  return `<div class="row" style="justify-content:space-between;margin-bottom:12px"><div class="row"><h1>Funil</h1><button class="btn sm pri" data-novolead>+ Novo lead</button></div>
+  const abas = `<div class="chips" style="margin:0 0 12px" role="tablist"><button class="chip ${!S.boardPessoa ? "on" : ""}" data-bp="">Todos <span class="tiny dim">${S.leads.length}</span></button>${PESSOAS.map(([k, nm]) => `<button class="chip ${S.boardPessoa === k ? "on" : ""}" data-bp="${k}" role="tab">${nm} <span class="tiny dim">${S.leads.filter((l) => pessoaOk(l, k)).length}</span></button>`).join("")}</div>${S.boardPessoa && !pessoaId(S.boardPessoa) ? `<p class="tiny dim" style="margin:-4px 0 10px">${esc(PESSOAS.find((p) => p[0] === S.boardPessoa)[1])} ainda não tem conta no CRM. Quando ela se cadastrar e for aprovada na aba Equipe, os leads dela aparecem aqui.</p>` : ""}`;
+  return abas + `<div class="row" style="justify-content:space-between;margin-bottom:12px"><div class="row"><h1>Funil</h1><button class="btn sm pri" data-novolead>+ Novo lead</button></div>
     <div class="chips"><button class="chip ${!S.boardMine ? "on" : ""}" id="bm0">Todos</button><button class="chip ${S.boardMine ? "on" : ""}" id="bm1">Meus leads</button>
     ${["", "A", "B", "C", "D"].map((c) => `<button class="chip ${S.boardClasse === c ? "on" : ""}" data-bc="${c}">${c || "Todas as classes"}</button>`).join("")}</div></div>
     <div class="chips" style="margin:0 0 10px">${telChips(S.phoneF, "data-bt")}</div>
@@ -534,6 +539,7 @@ binders.funil = () => {
   { const el = $("#f-bq"); let tmr = 0; el.addEventListener("input", () => { S.boardQ = el.value; clearTimeout(tmr); tmr = setTimeout(render, 180); }); }
   $("#bm0").onclick = () => { S.boardMine = false; render(); };
   $("#bm1").onclick = () => { S.boardMine = true; render(); };
+  document.querySelectorAll("[data-bp]").forEach((b) => (b.onclick = () => { S.boardPessoa = b.dataset.bp; render(); }));
   document.querySelectorAll("[data-bt]").forEach((b) => (b.onclick = () => { S.phoneF = b.dataset.bt; render(); }));
   document.querySelectorAll("[data-bc]").forEach((b) => (b.onclick = () => { S.boardClasse = b.dataset.bc; render(); }));
   document.querySelectorAll("[data-drag]").forEach((c) => {
