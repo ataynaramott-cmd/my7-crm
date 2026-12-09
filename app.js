@@ -257,6 +257,7 @@ async function start() {
 }
 let lastFull = Date.now();
 function tick() {
+  try { lembretes(); } catch (e) { console.error(e); }
   document.querySelectorAll("[data-since]").forEach((el) => { el.textContent = dur(Date.now() - Number(el.dataset.since)); });
   const busy = !$("#drawer").hidden || !$("#modal").hidden || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
   const openAl = (S.alertas || []).some((a) => a.status === "aberto");
@@ -501,10 +502,11 @@ function teamTable(p0) {
 function leadCard(l) {
   const acts = atvOf(l.id), c = counts(acts), cad = cadActive(l, acts) ? Math.min(cadDay(l), 6) : null;
   const resp = l.responsavel_id ? `${AV.svg(prof(l.responsavel_id) && prof(l.responsavel_id).avatar, 20)} ${esc(first(profName(l.responsavel_id)))}` : `<button class="btn sm" data-stop data-assume="${esc(l.id)}">Assumir lead</button>`;
-  return `<div class="lc ${isLate(l) ? "late" : ""}" draggable="true" data-drag="${esc(l.id)}" data-lead="${esc(l.id)}" role="button" tabindex="0">
+  return `<div class="lc ${l.status === "reuniao" ? "reun" : l.ligacao_em ? "lig" : ""} ${isLate(l) ? "late" : ""}" draggable="true" data-drag="${esc(l.id)}" data-lead="${esc(l.id)}" role="button" tabindex="0">
     <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="nm">${esc(l.nome)}</span><span class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn sm ghost" data-stop data-editlead="${esc(l.id)}" title="Editar contato" aria-label="Editar contato">✏️</button>${clBadge(l)}</span></div>${l.empresa && l.empresa !== l.nome ? `<div class="tiny dim">🏢 ${esc(l.empresa)}</div>` : ""}<div class="tiny dim">${phoneIco(l.whatsapp)} ${esc(phoneFmt(l.whatsapp))}</div>${srcTags(l)}
     <div class="meta"><span>${esc(l.segmento || "—")}</span><span>${esc(l.faturamento || "")}</span>${l.completo || l.origem === "prospeccao" ? "" : `<span class="tag">Incompleto · P${l.ultima_etapa}</span>`}</div>
     <div class="meta"><span>⏱ No funil há ${since(ts(l.created_at))}</span><span>Nesta etapa há ${since(ts(l.status_alterado_em || l.created_at))}</span></div>
+    ${l.ligacao_em ? `<div class="meta"><span class="tag yel">📞 Ligar ${esc(fmt(l.ligacao_em))}${ts(l.ligacao_em) < Date.now() - 30 * 60e3 ? " · atrasada" : ""}</span></div>` : ""}
     ${l.status === "reuniao" && l.reuniao_em ? `<div class="meta"><span class="tag g">📅 ${esc(fmt(l.reuniao_em))}</span>${l.sdr_id ? `<span>SDR: ${esc(first(profName(l.sdr_id)))}</span>` : ""}</div>` : ""}
     ${l.status === "fechado" && l.valor_fechado ? `<div class="meta"><span class="tag g">🏆 ${esc(brl(l.valor_fechado))}</span></div>` : ""}
     <div class="foot">${resp}<span class="spacer"></span>${cad ? `<span class="tag ${cad > 5 ? "red" : "g"}">Cadência ${cad > 5 ? "vencida" : "D" + cad + "/5"}</span>` : ""}<span style="white-space:nowrap">📞 ${c.lig} · 💬 ${c.wpp}</span></div>
@@ -525,7 +527,7 @@ function vFunil() {
     <p class="tiny dim" style="margin:-6px 0 12px">Arraste os cards entre as colunas ou abra o lead para mudar a etapa. Borda vermelha = lead novo sem contato há mais de 15 min.</p>
     <div class="board">${STATUS.map(([k, lb]) => {
       const items = L.filter((l) => l.status === k).sort((a, b) => (k === "novo" ? classRank[a.classe] - classRank[b.classe] || ts(a.created_at) - ts(b.created_at) : ts(b.status_alterado_em) - ts(a.status_alterado_em)));
-      return `<section class="col" data-drop="${k}"><h3><span>${lb}</span><span class="muted">${items.length}</span></h3>${items.map(leadCard).join("") || `<div class="empty">Vazio</div>`}</section>`;
+      return `<section class="col" data-drop="${k}"><h3><span>${lb}</span><span class="muted">${items.length}</span></h3><div class="colbody">${items.map(leadCard).join("") || `<div class="empty">Vazio</div>`}</div></section>`;
     }).join("")}</div>`;
 }
 binders.funil = () => {
@@ -700,6 +702,7 @@ function addAtv(lead_id, tipo, resultado, descricao) {
   S.atv.unshift(local);
   let prev = null;
   if (l) {
+    if (tipo === "ligacao" && l.ligacao_em) { l.ligacao_em = null; sb.from("leads").update({ ligacao_em: null }).eq("id", l.id).then(() => {}); }
     prev = { responsavel_id: l.responsavel_id, primeiro_contato_em: l.primeiro_contato_em, status: l.status, status_alterado_em: l.status_alterado_em };
     if (!l.responsavel_id) { l.responsavel_id = S.me.id; l.assumido_em = now; }
     if (!l.primeiro_contato_em && tipo !== "nota") l.primeiro_contato_em = now;
@@ -743,10 +746,11 @@ function renderDrawer() {
     <div class="counters" style="margin-top:14px"><span><b>${since(ts(l.created_at))}</b><br>no funil</span><span><b>${since(ts(l.status_alterado_em || l.created_at))}</b><br>nesta etapa</span><span><b>${c.lig}</b><br>ligações</span><span><b>${c.wpp}</b><br>mensagens</span><span><b>${c.tot}</b><br>tentativas</span></div>
     <div class="sec"><div class="row"><div style="flex:1;min-width:160px"><label for="d-st">Etapa</label><select id="d-st">${STATUS_ALL.map(([k, lb]) => `<option value="${k}" ${l.status === k ? "selected" : ""}>${lb}</option>`).join("")}</select></div>
       <div style="flex:1;min-width:160px"><label for="d-resp">Responsável</label>${isAdmin() ? `<select id="d-resp"><option value="">Sem responsável</option>${team.map((p) => `<option value="${esc(p.id)}" ${l.responsavel_id === p.id ? "selected" : ""}>${esc(p.nome || p.email)}</option>`).join("")}</select>` : l.responsavel_id ? `<div style="padding:10px 0">${esc(profName(l.responsavel_id))}</div>` : `<button class="btn" id="d-assume" style="width:100%">Assumir lead</button>`}</div></div></div>
+    ${l.ligacao_em ? `<div class="sec"><span class="tag yel">📞 Ligar ${esc(fmt(l.ligacao_em))}</span> <button class="btn sm" id="d-lgdone">Já liguei</button> <button class="btn sm ghost" id="d-lgedit">Remarcar</button></div>` : ""}
     <div class="sec"><h2>Registrar ação</h2><div class="acts">
       <button class="btn" data-act="ligacao">📞 Registrar ligação</button><button class="btn" data-act="whatsapp">💬 Registrar WhatsApp</button>
       <button class="btn" data-act="resposta_lead">✅ Lead respondeu</button><button class="btn" data-act="reuniao_agendada">📅 Reunião agendada → closer</button>
-      <button class="btn" data-act="nota">📝 Nota</button><button class="btn" data-act="email">✉️ E-mail</button></div></div>
+      <button class="btn" id="d-agcall">📞 Agendar ligação</button><button class="btn" data-act="nota">📝 Nota</button><button class="btn" data-act="email">✉️ E-mail</button></div></div>
     ${l.mensagem_sugerida ? `<div class="sec"><h2>💡 Mensagem sugerida</h2><div class="msg" id="d-msg">${esc(l.mensagem_sugerida)}</div><div class="row" style="margin-top:8px"><button class="btn sm" id="d-copy">Copiar</button><a class="btn sm wa" id="d-send" href="${esc(waLink(l.whatsapp, l.mensagem_sugerida))}" target="_blank" rel="noopener">Enviar no WhatsApp</a><span class="tiny dim">Gerada em ${fmt(l.mensagem_gerada_em)}</span></div><div id="d-after"></div></div>` : ""}
     <div class="sec"><h2>Cadência de 5 dias</h2>${active ? (day > 5 ? `<p class="small" style="color:#fca5a5">Cadência vencida sem contato — o lead vai para a lista fria automaticamente.</p>` : "") : `<p class="small muted">${hadContact(l, acts) ? "✅ Cadência encerrada: o lead já respondeu." : "Cadência pausada nesta etapa."}</p>`}${cadHtml}${waRules("cad")}</div>
     <div class="sec"><h2>💬 Conversa no WhatsApp</h2><div id="d-wa" class="wachat">${S.waMsgs[l.id] ? "" : `<div class="tiny dim">Carregando…</div>`}</div>${waSendBox(l)}</div>
@@ -761,6 +765,9 @@ function renderDrawer() {
   if ($("#d-resp")) $("#d-resp").onchange = async (e) => { const v = e.target.value || null, pv = l.responsavel_id; l.responsavel_id = v; render(); const { error } = await sb.from("leads").update({ responsavel_id: v }).eq("id", l.id); if (error) { l.responsavel_id = pv; render(); toast("Não consegui trocar", error.message); } };
   if ($("#d-assume")) $("#d-assume").onclick = () => assume(l.id);
   if ($("#d-edit")) $("#d-edit").onclick = () => editContactModal(l);
+  $("#d-agcall").onclick = () => ligacaoModal(l);
+  if ($("#d-lgedit")) $("#d-lgedit").onclick = () => ligacaoModal(l);
+  if ($("#d-lgdone")) $("#d-lgdone").onclick = () => { l.ligacao_em = null; render(); sb.from("leads").update({ ligacao_em: null }).eq("id", l.id).then(({ error }) => { if (error) toast("Não consegui atualizar", error.message); }); };
   document.querySelectorAll("[data-act]").forEach((b) => (b.onclick = () => (b.dataset.act === "reuniao_agendada" ? closerModal(l) : actModal(l, b.dataset.act))));
   const n = $("#d-notas");
   n.onblur = async () => { if ((l.notas || "") === n.value) return; const pv = l.notas, v = n.value; l.notas = v; $("#d-nst").textContent = "Salvando…"; const { error } = await sb.from("leads").update({ notas: v }).eq("id", l.id); if (error) l.notas = pv; const st = $("#d-nst"); if (st) st.textContent = error ? "Não consegui salvar: " + error.message : "✓ Salvo"; };
@@ -848,6 +855,46 @@ function openModal(html, bind) {
   bind && bind(m);
 }
 const closeModal = () => ($("#modal").hidden = true);
+
+
+/* ================= LIGAÇÃO AGENDADA + LEMBRETES ================= */
+function ligacaoModal(l) {
+  const def = new Date(Date.now() - 3 * H + (l.ligacao_em ? ts(l.ligacao_em) - Date.now() : H)).toISOString().slice(0, 16);
+  openModal(`<form id="lgf"><h2>📞 Agendar ligação — ${esc(l.nome)}</h2>
+    <label for="lg-q">Quando ligar?</label><input id="lg-q" type="datetime-local" required value="${def}">
+    <label for="lg-o">Observação (opcional)</label><textarea id="lg-o" maxlength="500" placeholder="Ex.: pediu para ligar depois do almoço"></textarea>
+    <p class="tiny dim">Você recebe um lembrete 10 minutos antes e na hora, com o CRM aberto.</p>
+    <div class="row" style="justify-content:space-between;margin-top:10px"><span>${l.ligacao_em ? `<button type="button" class="btn ghost" id="lg-del">Remover agendamento</button>` : ""}</span><span class="row"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn pri">Agendar</button></span></div></form>`, () => {
+    $("#lgf").onsubmit = async (e) => {
+      e.preventDefault(); const q = $("#lg-q").value; if (!q) return;
+      const when = new Date(q + ":00-03:00").toISOString(), obs = $("#lg-o").value.trim(), prev = l.ligacao_em;
+      l.ligacao_em = when; closeModal(); render();
+      const { error } = await sb.from("leads").update({ ligacao_em: when }).eq("id", l.id);
+      if (error) { l.ligacao_em = prev; render(); toast("Não consegui agendar", error.message); return; }
+      addAtv(l.id, "nota", null, "📞 Ligação agendada para " + fmt(when) + (obs ? " — " + obs : ""));
+      toast("📞 Ligação agendada", `${l.nome} · ${fmt(when)}`);
+    };
+    if ($("#lg-del")) $("#lg-del").onclick = async () => { const prev = l.ligacao_em; l.ligacao_em = null; closeModal(); render(); const { error } = await sb.from("leads").update({ ligacao_em: null }).eq("id", l.id); if (error) { l.ligacao_em = prev; render(); toast("Não consegui remover", error.message); } };
+  });
+}
+function lembretes() {
+  if (!S.me || !S.leads) return;
+  let seen = {}; try { seen = JSON.parse(localStorage.getItem("my7_lembretes") || "{}"); } catch {}
+  const agora = Date.now(); let mudou = false;
+  for (const k of Object.keys(seen)) if (agora - seen[k] > 2 * 864e5) { delete seen[k]; mudou = true; }
+  const marca = (chave) => { if (seen[chave]) return false; seen[chave] = agora; mudou = true; return true; };
+  for (const l of S.leads) {
+    const itens = [];
+    if (l.ligacao_em && l.responsavel_id === S.me.id) itens.push(["ligação", "📞", l.ligacao_em]);
+    if (l.status === "reuniao" && l.reuniao_em && (l.closer_id === S.me.id || l.responsavel_id === S.me.id)) itens.push(["reunião", "📅", l.reuniao_em]);
+    for (const [nome, ic, quando] of itens) {
+      const diff = ts(quando) - agora, base = `${l.id}:${nome}:${quando}`;
+      if (diff <= 0 && diff > -30 * 60e3) { if (marca(base + ":agora")) notify(`${ic} ${nome[0].toUpperCase() + nome.slice(1)} agora`, `${l.nome} · ${fmt(quando)}`); }
+      else if (diff > 0 && diff <= 10 * 60e3) { if (marca(base + ":pre")) notify(`${ic} ${nome[0].toUpperCase() + nome.slice(1)} em ${Math.max(1, Math.round(diff / 60e3))} min`, `${l.nome} · ${fmt(quando)}`); }
+    }
+  }
+  if (mudou) { try { localStorage.setItem("my7_lembretes", JSON.stringify(seen)); } catch {} }
+}
 
 /* ================= REUNIÃO → CLOSER ================= */
 function closerModal(l) {

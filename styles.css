@@ -95,17 +95,24 @@ main{max-width:1400px;margin:auto;padding:20px max(3vw,14px) 60px}
 .tag{display:inline-block;border-radius:8px;padding:2px 8px;font-size:12px;background:var(--card2);border:1px solid var(--line);color:var(--mute);white-space:nowrap}
 .tag.red{color:#fca5a5;border-color:#7f1d1d}
 .tag.g{color:#86efac;border-color:#14532d}
+.tag.yel{color:#fde047;border-color:#854d0e;background:#2a2108}
 .tag.wa{background:#25D366;color:#06120a;border:0;font-weight:800;letter-spacing:.02em}
 .tag.pros{background:#1e3a8a;color:#dbeafe;border:0;font-weight:800;letter-spacing:.02em}
 .tag.fixo{background:#78350f;color:#fde68a;border:0;font-weight:700}
 
 /* kanban */
-.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(270px,1fr);gap:12px;overflow-x:auto;padding-bottom:12px;scroll-snap-type:x proximity}
-.col{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:10px;min-height:300px;scroll-snap-align:start}
+.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(270px,1fr);gap:12px;overflow-x:auto;overflow-y:hidden;padding-bottom:12px;scroll-snap-type:x proximity}
+.col{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:10px;scroll-snap-align:start;display:flex;flex-direction:column}
+.colbody{height:calc(5 * 206px);overflow-y:auto;overflow-x:hidden;padding-right:4px;scrollbar-width:thin}
+.colbody .empty{margin-top:8px}
 .col.over{border-color:var(--g);background:#0f1a13}
 .col h3{display:flex;justify-content:space-between;padding:4px 4px 10px}
-.lc{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px;cursor:grab;text-align:left;width:100%;display:block}
+.lc{min-height:198px;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px;cursor:grab;text-align:left;width:100%;display:block}
 .lc:hover{border-color:#3a4a41}
+.lc.reun{background:#0f2418;border-color:#16a34a}
+.lc.reun:hover{border-color:#22c55e}
+.lc.lig{background:#2a2108;border-color:#eab308}
+.lc.lig:hover{border-color:#facc15}
 .lc .nm{font-weight:700;font-size:15px}
 .lc .meta{font-size:12px;color:var(--mute);margin-top:6px;display:flex;flex-wrap:wrap;gap:4px 10px}
 .lc .foot{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:12px;color:var(--mute)}
