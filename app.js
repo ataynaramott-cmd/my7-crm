@@ -495,13 +495,16 @@ function leadCard(l) {
   </div>`;
 }
 function boardLeads() {
-  return S.leads.filter((l) => (!S.boardMine || l.responsavel_id === S.me.id) && (!S.boardClasse || l.classe === S.boardClasse));
+  const q = String(S.boardQ || "").trim().toLowerCase(), qd = q.replace(/\D/g, "");
+  return S.leads.filter((l) => (!S.boardMine || l.responsavel_id === S.me.id) && (!S.boardClasse || l.classe === S.boardClasse)
+    && (!q || [l.nome, l.instagram, l.segmento, l.cargo].some((v) => String(v || "").toLowerCase().includes(q)) || (qd.length >= 3 && String(l.whatsapp || "").replace(/\D/g, "").includes(qd))));
 }
 function vFunil() {
   const L = boardLeads();
   return `<div class="row" style="justify-content:space-between;margin-bottom:12px"><div class="row"><h1>Funil</h1><button class="btn sm pri" data-novolead>+ Novo lead</button></div>
     <div class="chips"><button class="chip ${!S.boardMine ? "on" : ""}" id="bm0">Todos</button><button class="chip ${S.boardMine ? "on" : ""}" id="bm1">Meus leads</button>
     ${["", "A", "B", "C", "D"].map((c) => `<button class="chip ${S.boardClasse === c ? "on" : ""}" data-bc="${c}">${c || "Todas as classes"}</button>`).join("")}</div></div>
+    <div style="margin:0 0 12px;display:flex;gap:8px;align-items:center"><input id="f-bq" type="search" autocomplete="off" placeholder="🔍 Buscar no funil por nome ou telefone" value="${esc(S.boardQ || "")}" style="flex:1;max-width:420px">${S.boardQ ? `<span class="tiny muted">${L.length} encontrado${L.length === 1 ? "" : "s"}</span>` : ""}</div>
     <p class="tiny dim" style="margin:-6px 0 12px">Arraste os cards entre as colunas ou abra o lead para mudar a etapa. Borda vermelha = lead novo sem contato há mais de 15 min.</p>
     <div class="board">${STATUS.map(([k, lb]) => {
       const items = L.filter((l) => l.status === k).sort((a, b) => (k === "novo" ? classRank[a.classe] - classRank[b.classe] || ts(a.created_at) - ts(b.created_at) : ts(b.status_alterado_em) - ts(a.status_alterado_em)));
@@ -509,6 +512,7 @@ function vFunil() {
     }).join("")}</div>`;
 }
 binders.funil = () => {
+  { const el = $("#f-bq"); let tmr = 0; el.addEventListener("input", () => { S.boardQ = el.value; clearTimeout(tmr); tmr = setTimeout(render, 180); }); }
   $("#bm0").onclick = () => { S.boardMine = false; render(); };
   $("#bm1").onclick = () => { S.boardMine = true; render(); };
   document.querySelectorAll("[data-bc]").forEach((b) => (b.onclick = () => { S.boardClasse = b.dataset.bc; render(); }));
