@@ -1226,31 +1226,26 @@ function paintWa(id) {
   box.scrollTop = box.scrollHeight;
 }
 const WA_HOOK = SB_URL + "/rest/v1/rpc/wa_webhook";
-function waCmd(tok) {
-  return `docker run -d --name waha-my7 --restart=always -p 127.0.0.1:3000:3000 -v waha-my7:/app/.sessions -e WHATSAPP_START_SESSION=default -e WAHA_DASHBOARD_USERNAME=my7 -e WAHA_DASHBOARD_PASSWORD=${tok.slice(0, 12)} -e WHATSAPP_HOOK_URL=${WA_HOOK} -e WHATSAPP_HOOK_EVENTS=message.any,session.status -e "WHATSAPP_HOOK_CUSTOM_HEADERS=apikey:${SB_KEY};x-my7-token:${tok}" devlikeapro/waha`;
-}
 function vWhats() {
   const w = S.wa || {}, st = waSt() || ["⚪", "WhatsApp não conectado"], tok = S.waTok;
   const passo = (n, t) => `<li style="margin:8px 0"><b>${n}.</b> ${t}</li>`;
-  return `<h1>💬 Meu WhatsApp</h1><p class="muted">Cada pessoa liga o próprio número por QR code. As conversas com leads aparecem na ficha deles, e o que você manda pelo celular vira "WhatsApp enviado" na cadência, automaticamente.</p>
-  <section class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between"><span>${st[0]} <b>${esc(st[1])}</b>${w.numero ? ` · ${esc(phoneFmt(w.numero))}` : ""}${w.ultimo_evento_em ? ` <span class="tiny dim">· último sinal ${since(ts(w.ultimo_evento_em))} atrás</span>` : ""}</span>
-  <a class="btn sm pri" href="${esc(w.painel_url || "http://localhost:3000/dashboard")}" target="_blank" rel="noopener">Abrir o QR code</a></div></section>
+  return `<h1>💬 Meu WhatsApp</h1><p class="muted">Cada pessoa liga o próprio número por QR code, direto no seu computador, sem Docker. As conversas com leads aparecem na ficha deles, e o que você manda pelo celular vira "WhatsApp enviado" na cadência, automaticamente.</p>
+  <section class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between"><span>${st[0]} <b>${esc(st[1])}</b>${w.numero ? ` · ${esc(phoneFmt(w.numero))}` : ""}${w.ultimo_evento_em ? ` <span class="tiny dim">· último sinal ${since(ts(w.ultimo_evento_em))} atrás</span>` : ""}</span></div></section>
   <section class="card" style="margin-top:14px"><h2>Como ligar o seu número</h2>
   <ol style="list-style:none;padding:0;margin:0">
-    ${passo(1, 'Instale o <b>Docker Desktop</b> neste computador (docker.com) e deixe ele aberto.')}
-    ${passo(2, 'Abra o <b>Terminal</b> (Mac) ou o <b>PowerShell</b> (Windows), cole o comando abaixo e aperte Enter. Só precisa fazer uma vez.')}
-    ${passo(3, 'Clique em <b>Abrir o QR code</b>. O usuário é <code>my7</code> e a senha são as 12 primeiras letras do seu código (fica no comando, depois de <code>WAHA_DASHBOARD_PASSWORD=</code>).')}
-    ${passo(4, 'No celular: WhatsApp → Aparelhos conectados → Conectar um aparelho, e escaneie. A bolinha acima fica verde.')}
+    ${passo(1, 'Instale o <b>Node.js</b> (versão LTS) em <a href="https://nodejs.org" target="_blank" rel="noopener">nodejs.org</a>. Só uma vez.')}
+    ${passo(2, 'Baixe o programa: <a class="btn sm" href="whatsapp/my7-whatsapp.zip" download>⬇ my7-whatsapp.zip</a> e extraia em uma pasta (botão direito → Extrair tudo).')}
+    ${passo(3, 'Baixe o seu arquivo de configuração: <button class="btn sm pri" id="wa-cfg" ' + (tok ? "" : "disabled") + '>⬇ Baixar config.json</button> e coloque dentro da pasta extraída.')}
+    ${passo(4, 'Dê dois cliques em <b>iniciar.bat</b>. O navegador abre com o QR code.')}
+    ${passo(5, 'No celular: WhatsApp → Aparelhos conectados → Conectar um aparelho, e escaneie. A bolinha acima fica verde.')}
   </ol>
-  <label>Comando (é só seu: não compartilhe)</label>
-  <textarea id="wa-cmd" readonly rows="5" style="font-family:monospace;font-size:12px">${tok ? esc(waCmd(tok)) : "Gerando seu código…"}</textarea>
-  <div class="row" style="margin-top:8px"><button class="btn sm pri" id="wa-copy" ${tok ? "" : "disabled"}>📋 Copiar comando</button><button class="btn sm ghost" id="wa-new">Gerar novo código</button></div>
-  <p class="tiny dim" style="margin:10px 0 0">O computador precisa ficar ligado e com o Docker aberto para o WhatsApp continuar conectado. Conversas pessoais com quem não é lead e grupos não são salvos. Respeite as regras de WhatsApp da cadência: ligar primeiro, no máximo 15 a 20 mensagens novas por dia e usar um chip separado.</p></section>`;
+  <div class="row" style="margin-top:8px"><button class="btn sm ghost" id="wa-new">Gerar novo código</button></div>
+  <p class="tiny dim" style="margin:10px 0 0">O config.json é só seu: não compartilhe. A janela preta do programa precisa ficar aberta, e o computador ligado, para o WhatsApp continuar conectado. Conversas pessoais com quem não é lead e grupos não são salvos. Respeite as regras de WhatsApp da cadência: ligar primeiro, no máximo 15 a 20 mensagens novas por dia e usar um chip separado.</p></section>`;
 }
 binders.whatsapp = () => {
   if (!S.waTok && !S.waTokLoading) { S.waTokLoading = true; sb.rpc("minha_sessao_wa").then(({ data, error }) => { S.waTokLoading = false; if (error) { toast("Não consegui gerar seu código", error.message); return; } S.waTok = data.token; const { token, ...w } = data; S.wa = w; if (S.view === "whatsapp") render(); }); }
-  if ($("#wa-copy")) $("#wa-copy").onclick = async () => { try { await navigator.clipboard.writeText(waCmd(S.waTok)); toast("📋 Comando copiado"); } catch { $("#wa-cmd").select(); toast("Selecione e copie manualmente"); } };
-  $("#wa-new").onclick = async () => { if (!confirm("Gerar um novo código desconecta o WhatsApp atual até você rodar o comando novo. Continuar?")) return; const { data, error } = await sb.rpc("wa_novo_token"); if (error) { toast("Não deu certo", error.message); return; } S.waTok = data; toast("✅ Novo código gerado", "Rode o comando de novo."); render(); };
+  if ($("#wa-cfg")) $("#wa-cfg").onclick = () => { const blob = new Blob([JSON.stringify({ url: WA_HOOK, apikey: SB_KEY, token: S.waTok }, null, 2)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "config.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
+  $("#wa-new").onclick = async () => { if (!confirm("Gerar um novo código desconecta o WhatsApp atual até você rodar o comando novo. Continuar?")) return; const { data, error } = await sb.rpc("wa_novo_token"); if (error) { toast("Não deu certo", error.message); return; } S.waTok = data; toast("✅ Novo código gerado", "Baixe o config.json de novo."); render(); };
 };
 
 boot();
