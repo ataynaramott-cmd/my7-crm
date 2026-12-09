@@ -160,7 +160,7 @@ async function loadAll(silent) {
     S.lastLoad = Date.now(); S.loadMs = Math.round(performance.now() - t0);
     if (error) { if (!silent) toast("Não consegui carregar os leads", error.message); return false; }
     applyData(data, false);
-    sb.from("wa_conexao").select("*").maybeSingle().then(({ data: w }) => { if (w) { const ch = !S.wa || S.wa.status !== w.status; S.wa = w; if (ch) schedule(); } });
+    sb.from("wa_sessoes").select("user_id,status,numero,nome,painel_url,ultimo_evento_em,atualizado_em").eq("user_id", S.me.id).maybeSingle().then(({ data: w }) => { if (w) { const ch = !S.wa || S.wa.status !== w.status; S.wa = w; if (ch) schedule(); } });
     try { sessionStorage.setItem(cacheKey(), JSON.stringify(data)); } catch {}
     S.loaded = true;
     return true;
@@ -205,7 +205,7 @@ function subscribe() {
       const m = pl.new; if (!m || !m.lead_id) return;
       const arr = S.waMsgs[m.lead_id]; if (arr && !arr.some((x) => x.id === m.id)) { arr.push(m); if (S.drawer === m.lead_id) paintWa(m.lead_id); }
     })
-    .on("postgres_changes", { event: "*", schema: "public", table: "wa_conexao" }, (pl) => { if (pl.new && pl.new.id) { S.wa = pl.new; schedule(); } })
+    .on("postgres_changes", { event: "*", schema: "public", table: "wa_sessoes" }, (pl) => { if (pl.new && pl.new.user_id === (S.me && S.me.id)) { const { token, ...w } = pl.new; S.wa = w; if (S.view === "whatsapp") render(); else schedule(); } })
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "ganhos" }, (pl) => {
       if (pl.new && isAdmin() && !S.ganhos.some((g) => g.id === pl.new.id)) { S.ganhos.unshift(pl.new); notify(`🏆 Novo ganho: ${pl.new.cliente_nome}`, brl(pl.new.valor)); schedule(); }
     })
@@ -302,7 +302,7 @@ function renderPending(kind) {
 }
 
 /* ================= ROTAS & SHELL ================= */
-const VIEWS = [["painel", "Painel"], ["funil", "Funil"], ["fria", "🧊 Lista fria"], ["leads", "Leads"], ["ganhos", "🏆 Ganhos"], ["contratos", "📄 Contratos"], ["anuncios", "📊 Anúncios"], ["equipe", "Equipe"], ["avatar", "Meu avatar"]];
+const VIEWS = [["painel", "Painel"], ["funil", "Funil"], ["fria", "🧊 Lista fria"], ["leads", "Leads"], ["ganhos", "🏆 Ganhos"], ["contratos", "📄 Contratos"], ["anuncios", "📊 Anúncios"], ["whatsapp", "💬 WhatsApp"], ["equipe", "Equipe"], ["avatar", "Meu avatar"]];
 const ADMIN_VIEWS = new Set(["ganhos", "contratos", "anuncios", "equipe"]);
 function route(noRender) {
   const h = (location.hash || "#painel").slice(1);
@@ -321,7 +321,7 @@ function shell(inner) {
   // Celular: barra fixa embaixo com as abas principais + "Mais" (as outras abas, alertas e sair).
   const vis = VIEWS.filter((v) => !ADMIN_VIEWS.has(v[0]) || isAdmin());
   const prim = ["painel", "funil", "leads", isAdmin() ? "ganhos" : "fria"];
-  const ICON = { painel: "🏠", funil: "🎯", fria: "🧊", leads: "👥", ganhos: "🏆", contratos: "📄", anuncios: "📊", equipe: "🧑‍🤝‍🧑", avatar: "🙂" };
+  const ICON = { whatsapp: "💬", painel: "🏠", funil: "🎯", fria: "🧊", leads: "👥", ganhos: "🏆", contratos: "📄", anuncios: "📊", equipe: "🧑‍🤝‍🧑", avatar: "🙂" };
   const NOME = { fria: "Lista fria", ganhos: "Ganhos", contratos: "Contratos", anuncios: "Anúncios", avatar: "Meu avatar" };
   const bdg = (k) => (k === "equipe" && pendentes ? pendentes : k === "funil" && late ? late : 0);
   const resto = vis.filter((v) => !prim.includes(v[0]));
@@ -348,7 +348,7 @@ function render() {
   lastFull = Date.now();
   const keep = window.scrollY;
   const board = $(".board"), boardX = board ? board.scrollLeft : 0;
-  const views = { painel: vPainel, funil: vFunil, fria: vFria, leads: vLeads, ganhos: vGanhos, contratos: vContratos, anuncios: vAnuncios, equipe: vEquipe, avatar: vAvatar };
+  const views = { painel: vPainel, funil: vFunil, fria: vFria, leads: vLeads, ganhos: vGanhos, contratos: vContratos, anuncios: vAnuncios, equipe: vEquipe, whatsapp: vWhats, avatar: vAvatar };
   const focused = document.activeElement && document.activeElement.id;
   $("#app").innerHTML = shell(views[S.view]());
   bindShell(); (binders[S.view] || (() => {}))();
@@ -615,12 +615,10 @@ function vEquipe() {
       : t.papel === "admin" ? "" : `<span class="row" style="flex-wrap:nowrap"><button class="btn sm" data-papel="${esc(t.id)}" data-p="${t.papel === "sdr" ? "closer" : "sdr"}">Virar ${t.papel === "sdr" ? "Closer" : "SDR"}</button><button class="btn sm" data-ativo="${esc(t.id)}" data-v="${t.ativo ? "0" : "1"}">${t.ativo ? "Desativar" : "Reativar"}</button></span>`;
     return `<tr><td><span class="row" style="flex-wrap:nowrap">${AV.svg(pr && pr.avatar, 28)}<b>${esc(t.nome)}</b></span></td><td>${esc(t.email)}</td><td>${papel}</td><td>${t.papel === "pendente" ? `<span class="tag red">pendente</span>` : t.ativo ? `<span class="tag g">ativo</span>` : `<span class="tag">desativado</span>`}</td><td>${fmt(t.created_at)}</td><td>${btns}</td></tr>`;
   }).join("")}</tbody></table></div>` : `<div class="empty">Carregando…</div>`}</section>
-  ${waCard()}
   <section class="card" style="margin-top:14px"><h2>Desempenho no período</h2>${teamTable(p0)}
   <p class="tiny dim">Ações = ligações + mensagens + respostas + reuniões + e-mails (notas contam à parte). Contato = leads com ligação atendida ou resposta ÷ leads trabalhados. Speed to lead = mediana do tempo entre o lead chegar e o 1º contato.</p></section>`;
 }
 binders.equipe = () => {
-  if ($("#wa-url-ok")) $("#wa-url-ok").onclick = async () => { const v = $("#wa-url").value.trim(); const { error } = await sb.rpc("wa_set_painel", { p_url: v }); if (error) toast("Não salvei", error.message); else { if (S.wa) S.wa.painel_url = v; toast("✅ Endereço salvo"); render(); } };
   document.querySelectorAll("[data-papel]").forEach((b) => (b.onclick = async () => { const t = S.team.find((x) => x.id === b.dataset.papel), was = t && t.papel; if (t) { t.papel = b.dataset.p; t.ativo = true; } render(); const { error } = await sb.rpc("definir_papel", { p_user: b.dataset.papel, p_papel: b.dataset.p }); if (error) { toast("Não deu certo", error.message); loadAll(true).then(schedule); } else { toast(was === "pendente" ? "✅ Acesso aprovado" : "✅ Papel alterado", `${t ? t.nome : ""} agora é ${b.dataset.p === "sdr" ? "SDR" : "Closer"}.`); loadAll(true).then(schedule); } }));
   document.querySelectorAll("[data-ativo]").forEach((b) => (b.onclick = async () => { const v = b.dataset.v === "1", t = S.team.find((x) => x.id === b.dataset.ativo); if (t) t.ativo = v; const p = prof(b.dataset.ativo); if (p) p.ativo = v; render(); const { error } = await sb.rpc("definir_ativo", { p_user: b.dataset.ativo, p_ativo: v }); if (error) { toast("Não deu certo", error.message); loadAll(true).then(schedule); } }));
 };
@@ -1212,7 +1210,7 @@ const WA_ST = { WORKING: ["🟢", "WhatsApp conectado"], SCAN_QR_CODE: ["🟡", 
 function waSt() { const w = S.wa; if (!w) return null; let st = w.status || "DESCONECTADO"; if (st === "WORKING" && w.ultimo_evento_em && Date.now() - ts(w.ultimo_evento_em) > 36 * H) st = "WORKING"; return WA_ST[st] || ["⚪", "WhatsApp: " + st]; }
 function waChip() {
   const st = waSt(); if (!st) return "";
-  return `<a href="${isAdmin() ? "#equipe" : "javascript:void 0"}" class="wachip" title="${esc(st[1])}">${st[0]}<span>${esc(st[1])}</span></a>`;
+  return `<a href="#whatsapp" class="wachip" title="${esc(st[1])}">${st[0]}<span>${esc(st[1])}</span></a>`;
 }
 async function loadWa(id) {
   if (S.waMsgs[id]) { paintWa(id); return; }
@@ -1223,18 +1221,37 @@ async function loadWa(id) {
 function paintWa(id) {
   const box = $("#d-wa"); if (!box) return;
   const M = S.waMsgs[id] || [];
-  if (!M.length) { box.innerHTML = `<div class="tiny dim">${S.wa && S.wa.status === "WORKING" ? "Nenhuma mensagem com este lead ainda. Tudo o que for enviado ou recebido no WhatsApp conectado aparece aqui." : "Conecte o WhatsApp por QR code (aba Equipe) para ver as conversas aqui."}</div>`; return; }
+  if (!M.length) { box.innerHTML = `<div class="tiny dim">${S.wa && S.wa.status === "WORKING" ? "Nenhuma mensagem com este lead ainda. Tudo o que for enviado ou recebido no WhatsApp conectado aparece aqui." : "Conecte o seu WhatsApp por QR code (aba WhatsApp) para ver as conversas aqui."}</div>`; return; }
   box.innerHTML = M.map((m) => `<div class="wm ${m.direcao}"><div>${esc(m.texto || (m.midia ? "[mídia]" : ""))}</div><span>${fmt(m.criado_em)}</span></div>`).join("");
   box.scrollTop = box.scrollHeight;
 }
-function waCard() {
-  const w = S.wa || {}, st = waSt() || ["⚪", "WhatsApp não conectado"];
-  return `<section class="card" style="margin-top:14px"><h2>💬 WhatsApp por QR code</h2>
-  <div class="row" style="justify-content:space-between"><span class="small">${st[0]} <b>${esc(st[1])}</b>${w.numero ? ` · ${esc(phoneFmt(w.numero))}` : ""}${w.ultimo_evento_em ? ` <span class="tiny dim">· último sinal ${since(ts(w.ultimo_evento_em))} atrás</span>` : ""}</span>
-  <a class="btn sm pri" href="${esc(w.painel_url || "http://localhost:3000/dashboard")}" target="_blank" rel="noopener">Abrir painel do QR code</a></div>
-  <p class="tiny dim" style="margin:10px 0 0">Depois de conectado: resposta de lead tira da lista fria e conta na cadência; mensagem enviada pelo celular vira "WhatsApp enviado" automático; número novo que escrever gera o aviso de 5 minutos. Conversas pessoais com quem não é lead e grupos não são salvos.</p>
-  <details class="tips" style="margin-top:10px"><summary>Endereço do painel</summary><div style="padding:10px 14px" class="row"><input id="wa-url" value="${esc(w.painel_url || "")}" style="flex:1;min-width:220px"><button class="btn sm" id="wa-url-ok">Salvar</button></div></details></section>`;
+const WA_HOOK = SB_URL + "/rest/v1/rpc/wa_webhook";
+function waCmd(tok) {
+  return `docker run -d --name waha-my7 --restart=always -p 127.0.0.1:3000:3000 -v waha-my7:/app/.sessions -e WHATSAPP_START_SESSION=default -e WAHA_DASHBOARD_USERNAME=my7 -e WAHA_DASHBOARD_PASSWORD=${tok.slice(0, 12)} -e WHATSAPP_HOOK_URL=${WA_HOOK} -e WHATSAPP_HOOK_EVENTS=message.any,session.status -e "WHATSAPP_HOOK_CUSTOM_HEADERS=apikey:${SB_KEY};x-my7-token:${tok}" devlikeapro/waha`;
 }
+function vWhats() {
+  const w = S.wa || {}, st = waSt() || ["⚪", "WhatsApp não conectado"], tok = S.waTok;
+  const passo = (n, t) => `<li style="margin:8px 0"><b>${n}.</b> ${t}</li>`;
+  return `<h1>💬 Meu WhatsApp</h1><p class="muted">Cada pessoa liga o próprio número por QR code. As conversas com leads aparecem na ficha deles, e o que você manda pelo celular vira "WhatsApp enviado" na cadência, automaticamente.</p>
+  <section class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between"><span>${st[0]} <b>${esc(st[1])}</b>${w.numero ? ` · ${esc(phoneFmt(w.numero))}` : ""}${w.ultimo_evento_em ? ` <span class="tiny dim">· último sinal ${since(ts(w.ultimo_evento_em))} atrás</span>` : ""}</span>
+  <a class="btn sm pri" href="${esc(w.painel_url || "http://localhost:3000/dashboard")}" target="_blank" rel="noopener">Abrir o QR code</a></div></section>
+  <section class="card" style="margin-top:14px"><h2>Como ligar o seu número</h2>
+  <ol style="list-style:none;padding:0;margin:0">
+    ${passo(1, 'Instale o <b>Docker Desktop</b> neste computador (docker.com) e deixe ele aberto.')}
+    ${passo(2, 'Abra o <b>Terminal</b> (Mac) ou o <b>PowerShell</b> (Windows), cole o comando abaixo e aperte Enter. Só precisa fazer uma vez.')}
+    ${passo(3, 'Clique em <b>Abrir o QR code</b>. O usuário é <code>my7</code> e a senha são as 12 primeiras letras do seu código (fica no comando, depois de <code>WAHA_DASHBOARD_PASSWORD=</code>).')}
+    ${passo(4, 'No celular: WhatsApp → Aparelhos conectados → Conectar um aparelho, e escaneie. A bolinha acima fica verde.')}
+  </ol>
+  <label>Comando (é só seu: não compartilhe)</label>
+  <textarea id="wa-cmd" readonly rows="5" style="font-family:monospace;font-size:12px">${tok ? esc(waCmd(tok)) : "Gerando seu código…"}</textarea>
+  <div class="row" style="margin-top:8px"><button class="btn sm pri" id="wa-copy" ${tok ? "" : "disabled"}>📋 Copiar comando</button><button class="btn sm ghost" id="wa-new">Gerar novo código</button></div>
+  <p class="tiny dim" style="margin:10px 0 0">O computador precisa ficar ligado e com o Docker aberto para o WhatsApp continuar conectado. Conversas pessoais com quem não é lead e grupos não são salvos. Respeite as regras de WhatsApp da cadência: ligar primeiro, no máximo 15 a 20 mensagens novas por dia e usar um chip separado.</p></section>`;
+}
+binders.whatsapp = () => {
+  if (!S.waTok && !S.waTokLoading) { S.waTokLoading = true; sb.rpc("minha_sessao_wa").then(({ data, error }) => { S.waTokLoading = false; if (error) { toast("Não consegui gerar seu código", error.message); return; } S.waTok = data.token; const { token, ...w } = data; S.wa = w; if (S.view === "whatsapp") render(); }); }
+  if ($("#wa-copy")) $("#wa-copy").onclick = async () => { try { await navigator.clipboard.writeText(waCmd(S.waTok)); toast("📋 Comando copiado"); } catch { $("#wa-cmd").select(); toast("Selecione e copie manualmente"); } };
+  $("#wa-new").onclick = async () => { if (!confirm("Gerar um novo código desconecta o WhatsApp atual até você rodar o comando novo. Continuar?")) return; const { data, error } = await sb.rpc("wa_novo_token"); if (error) { toast("Não deu certo", error.message); return; } S.waTok = data; toast("✅ Novo código gerado", "Rode o comando de novo."); render(); };
+};
 
 boot();
 }
