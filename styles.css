@@ -101,7 +101,7 @@ main{max-width:1400px;margin:auto;padding:20px max(3vw,14px) 60px}
 .tag.fixo{background:#78350f;color:#fde68a;border:0;font-weight:700}
 
 /* kanban */
-.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(196px,1fr);gap:8px;overflow-x:auto;overflow-y:hidden;padding-bottom:10px;scroll-snap-type:none}
+.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(190px,1fr);gap:8px;overflow-x:auto;overflow-y:hidden;padding-bottom:10px;scroll-snap-type:none}
 .col{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:8px;scroll-snap-align:start;display:flex;flex-direction:column}
 .ftop{position:sticky;top:var(--navh,60px);z-index:18;background:var(--bg,#0b0d0c);padding:10px 0 4px;margin-top:-6px}
 .ftop .hint{display:none}
@@ -276,4 +276,23 @@ a,button,.chip,.lc,[data-lead],select,summary,label{touch-action:manipulation}
   .chip,.btn{min-height:40px}
   .btn.sm{min-height:34px}
   .toasts{left:10px;right:10px}
+}
+
+/* ===== Funil no desktop: tela fixa (nada se mexe com a rolagem), zoom menor, só os cards rolam ===== */
+.frow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 6px}
+@media (min-width:761px){
+  body.vfunil{overflow:hidden;height:100dvh}
+  body.vfunil #app{zoom:.8;height:calc(100dvh / .8);display:flex;flex-direction:column}
+  body.vfunil .top{position:static;flex:none}
+  body.vfunil .top .in{max-width:none}
+  body.vfunil main{flex:1;min-height:0;min-width:0;width:100%;max-width:none;margin:0;box-sizing:border-box;display:flex;flex-direction:column;padding:8px max(1.5vw,12px) 6px}
+  body.vfunil main>.ftop{position:static;margin:0;padding:0;flex:none}
+  body.vfunil .hs-top{display:none!important}
+  body.vfunil .ftop .chips{margin-bottom:6px!important}
+  body.vfunil .ftop .chip{padding:3px 11px;font-size:13px;min-height:0}
+  body.vfunil .ftop h1{font-size:22px;margin:0}
+  body.vfunil .ftop #f-bq{padding:5px 10px;font-size:13px}
+  body.vfunil main>.board{flex:1;min-height:0;grid-template-rows:minmax(0,1fr);align-items:start;padding-bottom:4px}
+  body.vfunil .col{max-height:100%;min-height:0}
+  body.vfunil .colbody{height:auto;flex:1 1 auto;min-height:0;max-height:calc(4 * 118px)}
 }

@@ -370,6 +370,7 @@ function render() {
   const board = $(".board"), boardX = board ? board.scrollLeft : 0;
   const views = { painel: vPainel, funil: vFunil, fria: vFria, leads: vLeads, ganhos: vGanhos, contratos: vContratos, anuncios: vAnuncios, equipe: vEquipe, whatsapp: vWhats, avatar: vAvatar };
   const focused = document.activeElement && document.activeElement.id;
+  document.body.classList.toggle("vfunil", S.view === "funil");
   $("#app").innerHTML = shell(views[S.view]());
   bindShell(); (binders[S.view] || (() => {}))();
   if (focused && $("#" + focused) && /^f-/.test(focused)) { const el = $("#" + focused); el.focus(); if (el.setSelectionRange && el.value) el.setSelectionRange(el.value.length, el.value.length); }
@@ -542,8 +543,8 @@ function vFunil() {
   return `<div class="ftop">` + abas + `<div class="row" style="justify-content:space-between;margin-bottom:8px"><div class="row"><h1>Funil</h1><button class="btn sm pri" data-novolead>+ Novo lead</button></div>
     <div class="chips"><button class="chip ${!S.boardMine ? "on" : ""}" id="bm0">Todos</button><button class="chip ${S.boardMine ? "on" : ""}" id="bm1">Meus leads</button>
     ${["", "A", "B", "C", "D"].map((c) => `<button class="chip ${S.boardClasse === c ? "on" : ""}" data-bc="${c}">${c || "Todas as classes"}</button>`).join("")}</div></div>
-    <div class="chips" style="margin:0 0 8px">${telChips(S.phoneF, "data-bt")}</div>
-    <div style="margin:0 0 8px;display:flex;gap:8px;align-items:center"><input id="f-bq" type="search" autocomplete="off" placeholder="🔍 Buscar no funil por nome ou telefone" value="${esc(S.boardQ || "")}" style="flex:1;max-width:420px">${S.boardQ ? `<span class="tiny muted">${L.length} encontrado${L.length === 1 ? "" : "s"}</span>` : ""}</div>
+    <div class="frow"><div class="chips" style="margin:0">${telChips(S.phoneF, "data-bt")}</div>
+    <div style="display:flex;gap:8px;align-items:center;flex:1"><input id="f-bq" type="search" autocomplete="off" placeholder="🔍 Buscar no funil por nome ou telefone" value="${esc(S.boardQ || "")}" style="flex:1;max-width:420px">${S.boardQ ? `<span class="tiny muted">${L.length} encontrado${L.length === 1 ? "" : "s"}</span>` : ""}</div></div>
     <p class="tiny dim hint" style="margin:-6px 0 12px">Arraste os cards entre as colunas ou abra o lead para mudar a etapa. Borda vermelha = lead novo sem contato há mais de 15 min.</p>
     <div class="hs-top" id="hs-top" aria-hidden="true"><div id="hs-in"></div></div></div><div class="board">${STATUS.map(([k, lb]) => {
       const items = L.filter((l) => l.status === k).sort((a, b) => (k === "ligacao_agendada" ? ts(a.ligacao_em) - ts(b.ligacao_em) : k === "novo" ? classRank[a.classe] - classRank[b.classe] || ts(a.created_at) - ts(b.created_at) : ts(b.status_alterado_em) - ts(a.status_alterado_em)));
