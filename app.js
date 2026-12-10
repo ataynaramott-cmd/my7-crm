@@ -19,7 +19,8 @@ const AV = window.MY7Avatar;
 
 /* ================= DOMÍNIO ================= */
 const STATUS = [
-  ["novo", "Novo"], ["em_contato", "Em contato"], ["reuniao", "Reunião agendada"],
+  ["novo", "Novo"], ["primeiro_contato", "1º contato"], ["segundo_contato", "2º contato"], ["ligacao_agendada", "Ligação agendada"],
+  ["em_contato", "Em contato"], ["reuniao", "Reunião agendada"],
   ["proposta", "Proposta enviada"], ["fechado", "Fechado"], ["perdido", "Perdido"],
 ];
 const STATUS_ALL = [...STATUS, ["lista_fria", "Lista fria"]];
@@ -132,7 +133,7 @@ const atvOf = (id) => {
 const cadBase = (l) => Math.max(ts(l.created_at), ts(l.reativado_em));
 const cadDay = (l) => Math.floor((Date.now() - cadBase(l)) / D) + 1;
 function hadContact(l, acts = atvOf(l.id)) { return acts.some((a) => a.tipo === "resposta_lead" || (a.tipo === "ligacao" && a.resultado === "atendeu")); }
-function cadActive(l, acts) { return ["novo", "em_contato"].includes(l.status) && !hadContact(l, acts); }
+function cadActive(l, acts) { return ["novo", "primeiro_contato", "segundo_contato", "ligacao_agendada", "em_contato"].includes(l.status) && !hadContact(l, acts); }
 function cadDone(l, acts, day, tipo) { const b = cadBase(l); return acts.some((a) => a.dia_cadencia === day && a.tipo === tipo && ts(a.created_at) >= b - 60e3); }
 function cadToday(l) {
   const acts = atvOf(l.id);
@@ -545,7 +546,7 @@ function vFunil() {
     <div style="margin:0 0 8px;display:flex;gap:8px;align-items:center"><input id="f-bq" type="search" autocomplete="off" placeholder="🔍 Buscar no funil por nome ou telefone" value="${esc(S.boardQ || "")}" style="flex:1;max-width:420px">${S.boardQ ? `<span class="tiny muted">${L.length} encontrado${L.length === 1 ? "" : "s"}</span>` : ""}</div>
     <p class="tiny dim hint" style="margin:-6px 0 12px">Arraste os cards entre as colunas ou abra o lead para mudar a etapa. Borda vermelha = lead novo sem contato há mais de 15 min.</p>
     <div class="hs-top" id="hs-top" aria-hidden="true"><div id="hs-in"></div></div></div><div class="board">${STATUS.map(([k, lb]) => {
-      const items = L.filter((l) => l.status === k).sort((a, b) => (k === "novo" ? classRank[a.classe] - classRank[b.classe] || ts(a.created_at) - ts(b.created_at) : ts(b.status_alterado_em) - ts(a.status_alterado_em)));
+      const items = L.filter((l) => l.status === k).sort((a, b) => (k === "ligacao_agendada" ? ts(a.ligacao_em) - ts(b.ligacao_em) : k === "novo" ? classRank[a.classe] - classRank[b.classe] || ts(a.created_at) - ts(b.created_at) : ts(b.status_alterado_em) - ts(a.status_alterado_em)));
       return `<section class="col" data-drop="${k}"><h3><span>${lb}</span><span class="muted">${items.length}</span></h3><div class="colbody">${items.slice(0, S.colLim[k] || 40).map(leadCard).join("") || `<div class="empty">Vazio</div>`}${items.length > (S.colLim[k] || 40) ? `<button class="btn sm ghost" style="width:100%" data-more="${k}">Mostrar mais (${items.length - (S.colLim[k] || 40)})</button>` : ""}</div></section>`;
     }).join("")}</div>`;
 }
@@ -709,9 +710,13 @@ async function setStatus(id, status) {
   const l = S.leads.find((x) => x.id === id); if (!l || l.status === status) return;
   if (status === "reuniao") { closerModal(l); return; }
   if (status === "fechado") { ganhoModal(l); return; }
-  const prev = l.status; l.status = status; l.status_alterado_em = new Date().toISOString(); render();
-  const { error } = await sb.from("leads").update({ status }).eq("id", id);
-  if (error) { l.status = prev; render(); toast("Não consegui mover o lead", error.message); }
+  if (status === "ligacao_agendada") { ligacaoModal(l); return; }
+  const prev = { status: l.status, status_alterado_em: l.status_alterado_em, ligacao_em: l.ligacao_em, status_antes_ligacao: l.status_antes_ligacao };
+  const upd = { status };
+  if (l.status === "ligacao_agendada" || (l.ligacao_em && status !== "ligacao_agendada")) { upd.ligacao_em = null; upd.status_antes_ligacao = null; l.ligacao_em = null; l.status_antes_ligacao = null; }
+  l.status = status; l.status_alterado_em = new Date().toISOString(); render();
+  const { error } = await sb.from("leads").update(upd).eq("id", id);
+  if (error) { Object.assign(l, prev); render(); toast("Não consegui mover o lead", error.message); }
 }
 async function assume(id) {
   const l = S.leads.find((x) => x.id === id); if (!l) return;
@@ -729,7 +734,7 @@ function addAtv(lead_id, tipo, resultado, descricao) {
   S.atv.unshift(local);
   let prev = null;
   if (l) {
-    if (tipo === "ligacao" && l.ligacao_em) { l.ligacao_em = null; sb.from("leads").update({ ligacao_em: null }).eq("id", l.id).then(() => {}); }
+    if (tipo === "ligacao" && l.ligacao_em) { const volta = l.status === "ligacao_agendada"; l.ligacao_em = null; const u = { ligacao_em: null, status_antes_ligacao: null }; if (volta) { u.status = "em_contato"; l.status = "em_contato"; l.status_alterado_em = new Date().toISOString(); } l.status_antes_ligacao = null; sb.from("leads").update(u).eq("id", l.id).then(() => {}); }
     prev = { responsavel_id: l.responsavel_id, primeiro_contato_em: l.primeiro_contato_em, status: l.status, status_alterado_em: l.status_alterado_em };
     if (!l.responsavel_id) { l.responsavel_id = S.me.id; l.assumido_em = now; }
     if (!l.primeiro_contato_em && tipo !== "nota") l.primeiro_contato_em = now;
@@ -794,7 +799,7 @@ function renderDrawer() {
   if ($("#d-edit")) $("#d-edit").onclick = () => editContactModal(l);
   $("#d-agcall").onclick = () => ligacaoModal(l);
   if ($("#d-lgedit")) $("#d-lgedit").onclick = () => ligacaoModal(l);
-  if ($("#d-lgdone")) $("#d-lgdone").onclick = () => { l.ligacao_em = null; render(); sb.from("leads").update({ ligacao_em: null }).eq("id", l.id).then(({ error }) => { if (error) toast("Não consegui atualizar", error.message); }); };
+  if ($("#d-lgdone")) $("#d-lgdone").onclick = () => { const upd = { ligacao_em: null, status_antes_ligacao: null }; if (l.status === "ligacao_agendada") { upd.status = "em_contato"; l.status = "em_contato"; l.status_alterado_em = new Date().toISOString(); } l.ligacao_em = null; l.status_antes_ligacao = null; render(); sb.from("leads").update(upd).eq("id", l.id).then(({ error }) => { if (error) toast("Não consegui atualizar", error.message); }); };
   document.querySelectorAll("[data-act]").forEach((b) => (b.onclick = () => (b.dataset.act === "reuniao_agendada" ? closerModal(l) : actModal(l, b.dataset.act))));
   const n = $("#d-notas");
   n.onblur = async () => { if ((l.notas || "") === n.value) return; const pv = l.notas, v = n.value; l.notas = v; $("#d-nst").textContent = "Salvando…"; const { error } = await sb.from("leads").update({ notas: v }).eq("id", l.id); if (error) l.notas = pv; const st = $("#d-nst"); if (st) st.textContent = error ? "Não consegui salvar: " + error.message : "✓ Salvo"; };
@@ -894,14 +899,17 @@ function ligacaoModal(l) {
     <div class="row" style="justify-content:space-between;margin-top:10px"><span>${l.ligacao_em ? `<button type="button" class="btn ghost" id="lg-del">Remover agendamento</button>` : ""}</span><span class="row"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn pri">Agendar</button></span></div></form>`, () => {
     $("#lgf").onsubmit = async (e) => {
       e.preventDefault(); const q = $("#lg-q").value; if (!q) return;
-      const when = new Date(q + ":00-03:00").toISOString(), obs = $("#lg-o").value.trim(), prev = l.ligacao_em;
+      const when = new Date(q + ":00-03:00").toISOString(), obs = $("#lg-o").value.trim();
+      const prev = { ligacao_em: l.ligacao_em, status: l.status, status_alterado_em: l.status_alterado_em, status_antes_ligacao: l.status_antes_ligacao };
+      const upd = { ligacao_em: when };
+      if (!["reuniao", "fechado", "perdido", "lista_fria", "ligacao_agendada"].includes(l.status)) { upd.status = "ligacao_agendada"; upd.status_antes_ligacao = l.status; l.status_antes_ligacao = l.status; l.status = "ligacao_agendada"; l.status_alterado_em = new Date().toISOString(); }
       l.ligacao_em = when; closeModal(); render();
-      const { error } = await sb.from("leads").update({ ligacao_em: when }).eq("id", l.id);
-      if (error) { l.ligacao_em = prev; render(); toast("Não consegui agendar", error.message); return; }
+      const { error } = await sb.from("leads").update(upd).eq("id", l.id);
+      if (error) { Object.assign(l, prev); render(); toast("Não consegui agendar", error.message); return; }
       addAtv(l.id, "nota", null, "📞 Ligação agendada para " + fmt(when) + (obs ? " — " + obs : ""));
       toast("📞 Ligação agendada", `${l.nome} · ${fmt(when)}`);
     };
-    if ($("#lg-del")) $("#lg-del").onclick = async () => { const prev = l.ligacao_em; l.ligacao_em = null; closeModal(); render(); const { error } = await sb.from("leads").update({ ligacao_em: null }).eq("id", l.id); if (error) { l.ligacao_em = prev; render(); toast("Não consegui remover", error.message); } };
+    if ($("#lg-del")) $("#lg-del").onclick = async () => { const prev = { ligacao_em: l.ligacao_em, status: l.status, status_alterado_em: l.status_alterado_em, status_antes_ligacao: l.status_antes_ligacao }; const upd = { ligacao_em: null, status_antes_ligacao: null }; if (l.status === "ligacao_agendada") { upd.status = l.status_antes_ligacao || "em_contato"; l.status = upd.status; l.status_alterado_em = new Date().toISOString(); } l.ligacao_em = null; l.status_antes_ligacao = null; closeModal(); render(); const { error } = await sb.from("leads").update(upd).eq("id", l.id); if (error) { Object.assign(l, prev); render(); toast("Não consegui remover", error.message); } };
   });
 }
 function lembretes() {
