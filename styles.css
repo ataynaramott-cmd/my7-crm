@@ -292,7 +292,7 @@ a,button,.chip,.lc,[data-lead],select,summary,label{touch-action:manipulation}
   body.vfunil .ftop .chip{padding:3px 11px;font-size:13px;min-height:0}
   body.vfunil .ftop h1{font-size:22px;margin:0}
   body.vfunil .ftop #f-bq{padding:5px 10px;font-size:13px}
-  body.vfunil main>.board{flex:1;min-height:0;grid-template-rows:minmax(0,1fr);align-items:start;padding-bottom:4px}
-  body.vfunil .col{max-height:100%;min-height:0}
-  body.vfunil .colbody{height:auto;flex:1 1 auto;min-height:0;max-height:calc(4 * 98px)}
+  body.vfunil main>.board{flex:1;min-height:0;grid-template-rows:minmax(0,1fr);align-items:stretch;padding-bottom:4px}
+  body.vfunil .col{height:100%;min-height:0}
+  body.vfunil .colbody{height:auto;flex:1 1 auto;min-height:0;max-height:none}
 }
