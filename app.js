@@ -511,16 +511,15 @@ function teamTable(p0) {
 
 /* ================= FUNIL ================= */
 function leadCard(l) {
-  const acts = atvOf(l.id), c = counts(acts), cad = cadActive(l, acts) ? Math.min(cadDay(l), 6) : null;
+  const acts = atvOf(l.id), c = counts(acts);
   const resp = l.responsavel_id ? `${AV.svg(prof(l.responsavel_id) && prof(l.responsavel_id).avatar, 20)} ${esc(first(profName(l.responsavel_id)))}` : `<button class="btn sm" data-stop data-assume="${esc(l.id)}">Assumir lead</button>`;
   return `<div class="lc ${l.status === "reuniao" ? "reun" : l.ligacao_em ? "lig" : ""} ${isLate(l) ? "late" : ""}" draggable="true" data-drag="${esc(l.id)}" data-lead="${esc(l.id)}" role="button" tabindex="0">
-    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="nm">${esc(l.nome)}</span><span class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn sm ghost" data-stop data-editlead="${esc(l.id)}" title="Editar contato" aria-label="Editar contato">✏️</button>${clBadge(l)}</span></div><div class="tiny dim ln">${phoneIco(l.whatsapp)} ${esc(phoneFmt(l.whatsapp))}${l.empresa && l.empresa !== l.nome ? ` · 🏢 ${esc(l.empresa)}` : ""}</div>${srcTags(l)}
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="nm">${esc(l.nome)}</span><span class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn sm ghost" data-stop data-editlead="${esc(l.id)}" title="Editar contato" aria-label="Editar contato">✏️</button>${clBadge(l)}</span></div><div class="tiny dim ln">${phoneIco(l.whatsapp)} ${esc(phoneFmt(l.whatsapp))}${l.empresa && l.empresa !== l.nome ? ` · 🏢 ${esc(l.empresa)}` : ""}</div>
     <div class="meta"><span>${esc(l.segmento || "—")}</span><span>${esc(l.faturamento || "")}</span>${l.completo || l.origem === "prospeccao" ? "" : `<span class="tag">Incompleto · P${l.ultima_etapa}</span>`}</div>
-    <div class="meta"><span>⏱ ${since(ts(l.created_at))} no funil · ${since(ts(l.status_alterado_em || l.created_at))} na etapa</span></div>
     ${l.ligacao_em ? `<div class="meta"><span class="tag yel">📞 Ligar ${esc(fmt(l.ligacao_em))}${ts(l.ligacao_em) < Date.now() - 30 * 60e3 ? " · atrasada" : ""}</span></div>` : ""}
     ${l.status === "reuniao" && l.reuniao_em ? `<div class="meta"><span class="tag g">📅 ${esc(fmt(l.reuniao_em))}</span>${l.sdr_id ? `<span>SDR: ${esc(first(profName(l.sdr_id)))}</span>` : ""}</div>` : ""}
     ${l.status === "fechado" && l.valor_fechado ? `<div class="meta"><span class="tag g">🏆 ${esc(brl(l.valor_fechado))}</span></div>` : ""}
-    <div class="foot">${resp}<span class="spacer"></span>${cad ? `<span class="tag ${cad > 5 ? "red" : "g"}">Cadência ${cad > 5 ? "vencida" : "D" + cad + "/5"}</span>` : ""}<span style="white-space:nowrap">📞 ${c.lig} · 💬 ${c.wpp}</span></div>
+    <div class="foot">${resp}<span class="spacer"></span><span style="white-space:nowrap">📞 ${c.lig} · 💬 ${c.wpp}</span></div>
   </div>`;
 }
 const PESSOAS = [["adriel", "Adriel"], ["anderson", "Anderson"], ["raymara", "Raymara (SDR)"]];
