@@ -947,10 +947,10 @@ function lembretes() {
   const agora = Date.now(); let mudou = false;
   for (const k of Object.keys(seen)) if (agora - seen[k] > 2 * 864e5) { delete seen[k]; mudou = true; }
   const marca = (chave) => { if (seen[chave]) return false; seen[chave] = agora; mudou = true; return true; };
-  // Lead do site parado: repete o alerta a cada 5 minutos (até 24h)
+  // Lead do site parado: repete o alerta a cada 5 minutos até alguém agir
   for (const l of siteFila()) {
     const min = (agora - ts(l.created_at)) / 60e3;
-    if (min >= 5 && min < 1440 && marca(`${l.id}:site:${Math.floor(min / 5)}`)) notify(`🟢 Lead do site esperando: ${l.nome}`, `Sem atendimento há ${dur(agora - ts(l.created_at))}`);
+    if (min >= 5 && marca(`${l.id}:site:${Math.floor(min / 5)}`)) notify(`🟢 Lead do site esperando: ${l.nome}`, `Sem atendimento há ${dur(agora - ts(l.created_at))}`);
   }
   for (const l of S.leads) {
     const itens = [];
