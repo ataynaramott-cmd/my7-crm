@@ -718,10 +718,16 @@ async function setStatus(id, status) {
   const { error } = await sb.from("leads").update(upd).eq("id", id);
   if (error) { Object.assign(l, prev); render(); toast("Não consegui mover o lead", error.message); }
 }
+// Lead da Lista fria que ganha dono entra no Funil (mesma regra do banco)
+function sairDaFria(l) {
+  if (l.status !== "lista_fria") return;
+  l.status = atvOf(l.id).some((a) => a.tipo !== "nota") ? "primeiro_contato" : "novo";
+  l.status_alterado_em = l.reativado_em = new Date().toISOString();
+}
 async function assume(id) {
   const l = S.leads.find((x) => x.id === id); if (!l) return;
-  const prev = { responsavel_id: l.responsavel_id, assumido_em: l.assumido_em };
-  l.responsavel_id = S.me.id; l.assumido_em = new Date().toISOString();
+  const prev = { responsavel_id: l.responsavel_id, assumido_em: l.assumido_em, status: l.status, status_alterado_em: l.status_alterado_em, reativado_em: l.reativado_em };
+  l.responsavel_id = S.me.id; l.assumido_em = new Date().toISOString(); sairDaFria(l);
   toast("👍 Lead assumido", "Agora ele é seu."); render();
   const { error } = await sb.from("leads").update({ responsavel_id: S.me.id }).eq("id", id);
   if (error) { Object.assign(l, prev); render(); toast("Não consegui assumir", error.message); }
@@ -738,7 +744,8 @@ function addAtv(lead_id, tipo, resultado, descricao) {
     prev = { responsavel_id: l.responsavel_id, primeiro_contato_em: l.primeiro_contato_em, status: l.status, status_alterado_em: l.status_alterado_em };
     if (!l.responsavel_id) { l.responsavel_id = S.me.id; l.assumido_em = now; }
     if (!l.primeiro_contato_em && tipo !== "nota") l.primeiro_contato_em = now;
-    const ns = tipo === "resposta_lead" && resultado === "sem_interesse" ? "perdido" : tipo === "reuniao_agendada" ? "reuniao" : ((tipo === "ligacao" && resultado === "atendeu") || tipo === "resposta_lead") && l.status === "novo" ? "em_contato" : l.status;
+    const fria = l.status === "lista_fria";
+    const ns = tipo === "resposta_lead" && resultado === "sem_interesse" ? "perdido" : tipo === "reuniao_agendada" ? "reuniao" : ((resultado === "atendeu" || tipo === "resposta_lead") && (l.status === "novo" || fria)) ? "em_contato" : fria && resultado === "numero_errado" ? "perdido" : fria && tipo !== "nota" ? "primeiro_contato" : l.status;
     if (ns !== l.status) { l.status = ns; l.status_alterado_em = now; }
   }
   render();
@@ -794,7 +801,7 @@ function renderDrawer() {
   $("#dx").onclick = closeLead; bindTips(); loadWa(l.id); bindWaSend(l); if (!S.waCont) loadWaCont();
   $("#drawer").onclick = (e) => { if (e.target.id === "drawer") closeLead(); };
   $("#d-st").onchange = (e) => { setStatus(l.id, e.target.value); e.target.value = l.status; };
-  if ($("#d-resp")) $("#d-resp").onchange = async (e) => { const v = e.target.value || null, pv = l.responsavel_id; l.responsavel_id = v; render(); const { error } = await sb.from("leads").update({ responsavel_id: v }).eq("id", l.id); if (error) { l.responsavel_id = pv; render(); toast("Não consegui trocar", error.message); } };
+  if ($("#d-resp")) $("#d-resp").onchange = async (e) => { const v = e.target.value || null, pv = l.responsavel_id, ps = l.status; l.responsavel_id = v; if (v) sairDaFria(l); render(); const { error } = await sb.from("leads").update({ responsavel_id: v }).eq("id", l.id); if (error) { l.responsavel_id = pv; l.status = ps; render(); toast("Não consegui trocar", error.message); } };
   if ($("#d-assume")) $("#d-assume").onclick = () => assume(l.id);
   if ($("#d-edit")) $("#d-edit").onclick = () => editContactModal(l);
   $("#d-agcall").onclick = () => ligacaoModal(l);
