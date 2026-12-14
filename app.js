@@ -143,7 +143,15 @@ function cadToday(l) {
   const pend = CAD[d].filter(([t]) => !cadDone(l, acts, d, t));
   return { d, pend };
 }
-const isLate = (l) => l.status === "novo" && !l.primeiro_contato_em && Date.now() - ts(l.created_at) > 15 * 60e3;
+// Lead do site oficial: prioridade máxima, meta de atendimento em 5 minutos
+const isSite = (l) => l.origem === "site";
+const siteEspera = (l) => isSite(l) && l.status === "novo" && !l.primeiro_contato_em;
+const siteFila = () => S.leads.filter(siteEspera).sort((a, b) => ts(a.created_at) - ts(b.created_at));
+const isLate = (l) => l.status === "novo" && !l.primeiro_contato_em && Date.now() - ts(l.created_at) > (isSite(l) ? 5 : 15) * 60e3;
+function notifySite(l) {
+  notify(`🟢 LEAD DO SITE: ${l.nome}`, `Atenda em até 5 minutos! ${l.faturamento || ""}`);
+  setTimeout(beep, 450); setTimeout(beep, 900);
+}
 const counts = (acts) => ({ lig: acts.filter((a) => a.tipo === "ligacao").length, wpp: acts.filter((a) => a.tipo === "whatsapp").length, tot: acts.filter((a) => a.tipo !== "nota").length });
 const classRank = { A: 0, B: 1, C: 2, D: 3 };
 
@@ -158,7 +166,7 @@ function applyData(d, fromCache) {
   if (d.profile) S.profile = d.profile;
   S.role = d.role || null; S.active = !!d.active;
   S.leads.forEach((x) => S.known.add(x.id));
-  newOnes.filter((x) => !quiet(x)).forEach((x) => notify(`🔔 Novo lead: ${x.nome}`, `Classe ${x.classe} · ${x.segmento || "respondendo o quiz…"}`));
+  newOnes.filter((x) => !quiet(x)).forEach((x) => isSite(x) ? notifySite(x) : notify(`🔔 Novo lead: ${x.nome}`, `Classe ${x.classe} · ${x.segmento || "respondendo o quiz…"}`));
 }
 let loading = null;
 async function loadAll(silent) {
@@ -181,6 +189,7 @@ let rtChannel = null;
 function isFixo(w) { const d = String(w || "").replace(/^55/, ""); return d.length === 10 && /[2-5]/.test(d[2]); }
 function srcTags(l) {
   let h = "";
+  if (l.origem === "site") h += `<span class="tag site">🌐 LEAD DO SITE</span>`;
   if (l.origem === "whatsapp") h += `<span class="tag wa">LEAD WHATSAPP</span>`;
   if (l.origem === "prospeccao") h += `<span class="tag pros">PROSPECÇÃO</span>`;
   if (l.origem === "prospeccao" && isFixo(l.whatsapp)) h += `<span class="tag fixo">📞 FIXO · ligar</span>`;
@@ -196,7 +205,8 @@ function subscribe() {
       const old = S.leads.find((x) => x.id === n.id);
       if (!old) {
         S.leads.unshift(n); S.known.add(n.id);
-        if (!quiet(n)) notify(`🔔 Novo lead: ${n.nome}`, `Classe ${n.classe} · ${n.completo ? "quiz completo" : "ainda respondendo o quiz…"}`);
+        if (isSite(n)) notifySite(n);
+        else if (!quiet(n)) notify(`🔔 Novo lead: ${n.nome}`, `Classe ${n.classe} · ${n.completo ? "quiz completo" : "ainda respondendo o quiz…"}`);
       } else {
         if (!old.completo && n.completo) notify(`✅ ${n.nome} completou o quiz`, `Classe ${n.classe} · score ${n.score} · ${n.faturamento || ""}`);
         Object.assign(old, n);
@@ -317,7 +327,7 @@ function renderPending(kind) {
 }
 
 /* ================= ROTAS & SHELL ================= */
-const VIEWS = [["painel", "Painel"], ["funil", "Funil"], ["fria", "🧊 Lista fria"], ["leads", "Leads"], ["ganhos", "🏆 Ganhos"], ["contratos", "📄 Contratos"], ["anuncios", "📊 Anúncios"], ["whatsapp", "💬 WhatsApp"], ["equipe", "Equipe"], ["avatar", "Meu avatar"]];
+const VIEWS = [["painel", "Painel"], ["funil", "Funil"], ["site", "🌐 Site"], ["fria", "🧊 Lista fria"], ["leads", "Leads"], ["ganhos", "🏆 Ganhos"], ["contratos", "📄 Contratos"], ["anuncios", "📊 Anúncios"], ["whatsapp", "💬 WhatsApp"], ["equipe", "Equipe"], ["avatar", "Meu avatar"]];
 const mq = window.matchMedia("(max-width:760px)");
 const isMob = () => mq.matches;
 const MOB_HIDE = new Set(["whatsapp", "anuncios"]); // no celular: sem conexão do WhatsApp e sem relatórios de anúncios
@@ -334,16 +344,17 @@ function route(noRender) {
 function shell(inner) {
   const pendentes = isAdmin() ? S.team.filter((t) => t.papel === "pendente").length : 0;
   const late = S.leads.filter(isLate).length;
+  const espera = siteFila().length;
   const nav = VIEWS.filter((v) => v[0] !== "avatar" && (!ADMIN_VIEWS.has(v[0]) || isAdmin())).map(([k, lb]) => {
-    const b = k === "equipe" && pendentes ? `<span class="badge">${pendentes}</span>` : k === "funil" && late ? `<span class="badge">${late}</span>` : "";
+    const b = k === "equipe" && pendentes ? `<span class="badge">${pendentes}</span>` : k === "funil" && late ? `<span class="badge">${late}</span>` : k === "site" && espera ? `<span class="badge g">${espera}</span>` : "";
     return `<a href="#${k}" class="${S.view === k ? "on" : ""}">${lb}${b}</a>`;
   }).join("");
   // Celular: barra fixa embaixo com as abas principais + "Mais" (as outras abas, alertas e sair).
   const vis = VIEWS.filter((v) => (!ADMIN_VIEWS.has(v[0]) || isAdmin()) && !(isMob() && MOB_HIDE.has(v[0])));
-  const prim = ["painel", "funil", "leads", isAdmin() ? "ganhos" : "fria"];
-  const ICON = { whatsapp: "💬", painel: "🏠", funil: "🎯", fria: "🧊", leads: "👥", ganhos: "🏆", contratos: "📄", anuncios: "📊", equipe: "🧑‍🤝‍🧑", avatar: "🙂" };
-  const NOME = { fria: "Lista fria", ganhos: "Ganhos", contratos: "Contratos", anuncios: "Anúncios", avatar: "Meu avatar" };
-  const bdg = (k) => (k === "equipe" && pendentes ? pendentes : k === "funil" && late ? late : 0);
+  const prim = ["painel", "funil", "site", isAdmin() ? "ganhos" : "fria"];
+  const ICON = { site: "🌐", whatsapp: "💬", painel: "🏠", funil: "🎯", fria: "🧊", leads: "👥", ganhos: "🏆", contratos: "📄", anuncios: "📊", equipe: "🧑‍🤝‍🧑", avatar: "🙂" };
+  const NOME = { site: "Site", fria: "Lista fria", ganhos: "Ganhos", contratos: "Contratos", anuncios: "Anúncios", avatar: "Meu avatar" };
+  const bdg = (k) => (k === "equipe" && pendentes ? pendentes : k === "funil" && late ? late : k === "site" ? espera : 0);
   const resto = vis.filter((v) => !prim.includes(v[0]));
   const maisOn = resto.some((v) => v[0] === S.view);
   const maisBadge = resto.reduce((a, v) => a + bdg(v[0]), 0);
@@ -359,7 +370,7 @@ function shell(inner) {
     <button class="btn sm ghost" id="alt" title="Som e notificações de novos leads">${S.alerts ? "🔔 Alertas ligados" : "🔕 Ativar alertas"}</button>
     <a href="#avatar" class="me" title="Meu avatar">${AV.svg(S.profile.avatar, 36)}</a>
     <button class="btn sm ghost" id="lo">Sair</button>
-  </div></header><main>${alertBanner()}${inner}</main>`;
+  </div></header><main>${siteBanner()}${alertBanner()}${inner}</main>`;
 }
 let rafId = 0;
 function schedule() { if (rafId) return; rafId = requestAnimationFrame(() => { rafId = 0; render(); }); }
@@ -368,7 +379,7 @@ function render() {
   lastFull = Date.now();
   const keep = window.scrollY;
   const board = $(".board"), boardX = board ? board.scrollLeft : 0;
-  const views = { painel: vPainel, funil: vFunil, fria: vFria, leads: vLeads, ganhos: vGanhos, contratos: vContratos, anuncios: vAnuncios, equipe: vEquipe, whatsapp: vWhats, avatar: vAvatar };
+  const views = { painel: vPainel, funil: vFunil, site: vSite, fria: vFria, leads: vLeads, ganhos: vGanhos, contratos: vContratos, anuncios: vAnuncios, equipe: vEquipe, whatsapp: vWhats, avatar: vAvatar };
   const focused = document.activeElement && document.activeElement.id;
   document.body.classList.toggle("vfunil", S.view === "funil");
   $("#app").innerHTML = shell(views[S.view]());
@@ -513,8 +524,8 @@ function teamTable(p0) {
 function leadCard(l) {
   const acts = atvOf(l.id), c = counts(acts);
   const resp = l.responsavel_id ? `${AV.svg(prof(l.responsavel_id) && prof(l.responsavel_id).avatar, 20)} ${esc(first(profName(l.responsavel_id)))}` : `<button class="btn sm" data-stop data-assume="${esc(l.id)}">Assumir lead</button>`;
-  return `<div class="lc ${l.status === "reuniao" ? "reun" : l.ligacao_em ? "lig" : ""} ${isLate(l) ? "late" : ""}" draggable="true" data-drag="${esc(l.id)}" data-lead="${esc(l.id)}" role="button" tabindex="0">
-    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="nm">${esc(l.nome)}</span><span class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn sm ghost" data-stop data-editlead="${esc(l.id)}" title="Editar contato" aria-label="Editar contato">✏️</button>${clBadge(l)}</span></div>${l.empresa && l.empresa !== l.nome ? `<div class="tiny dim ln">🏢 ${esc(l.empresa)}</div>` : ""}
+  return `<div class="lc ${isSite(l) ? "site" : ""} ${l.status === "reuniao" ? "reun" : l.ligacao_em ? "lig" : ""} ${isLate(l) ? "late" : ""}" draggable="true" data-drag="${esc(l.id)}" data-lead="${esc(l.id)}" role="button" tabindex="0">
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="nm">${esc(l.nome)}</span><span class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn sm ghost" data-stop data-editlead="${esc(l.id)}" title="Editar contato" aria-label="Editar contato">✏️</button>${clBadge(l)}</span></div>${l.empresa && l.empresa !== l.nome ? `<div class="tiny dim ln">🏢 ${esc(l.empresa)}</div>` : ""}${isSite(l) ? `<div style="margin-top:3px">${srcTags(l)}</div>` : ""}
     <div class="meta"><span>${esc(l.segmento || "—")}</span><span>${esc(l.faturamento || "")}</span>${l.completo || l.origem === "prospeccao" ? "" : `<span class="tag">Incompleto · P${l.ultima_etapa}</span>`}</div>
     ${l.ligacao_em ? `<div class="meta"><span class="tag yel">📞 Ligar ${esc(fmt(l.ligacao_em))}${ts(l.ligacao_em) < Date.now() - 30 * 60e3 ? " · atrasada" : ""}</span></div>` : ""}
     ${l.status === "reuniao" && l.reuniao_em ? `<div class="meta"><span class="tag g">📅 ${esc(fmt(l.reuniao_em))}</span>${l.sdr_id ? `<span>SDR: ${esc(first(profName(l.sdr_id)))}</span>` : ""}</div>` : ""}
@@ -546,7 +557,7 @@ function vFunil() {
     <div style="display:flex;gap:8px;align-items:center;flex:1"><input id="f-bq" type="search" autocomplete="off" placeholder="🔍 Buscar no funil por nome ou telefone" value="${esc(S.boardQ || "")}" style="flex:1;max-width:420px">${S.boardQ ? `<span class="tiny muted">${L.length} encontrado${L.length === 1 ? "" : "s"}</span>` : ""}</div></div>
     <p class="tiny dim hint" style="margin:-6px 0 12px">Arraste os cards entre as colunas ou abra o lead para mudar a etapa. Borda vermelha = lead novo sem contato há mais de 15 min.</p>
     <div class="hs-top" id="hs-top" aria-hidden="true"><div id="hs-in"></div></div></div><div class="board">${STATUS.map(([k, lb]) => {
-      const items = L.filter((l) => l.status === k).sort((a, b) => (k === "ligacao_agendada" ? ts(a.ligacao_em) - ts(b.ligacao_em) : k === "novo" ? classRank[a.classe] - classRank[b.classe] || ts(a.created_at) - ts(b.created_at) : ts(b.status_alterado_em) - ts(a.status_alterado_em)));
+      const items = L.filter((l) => l.status === k).sort((a, b) => (k === "ligacao_agendada" ? ts(a.ligacao_em) - ts(b.ligacao_em) : k === "novo" ? isSite(b) - isSite(a) || classRank[a.classe] - classRank[b.classe] || ts(a.created_at) - ts(b.created_at) : ts(b.status_alterado_em) - ts(a.status_alterado_em)));
       return `<section class="col" data-drop="${k}"><h3><span>${lb}</span><span class="muted">${items.length}</span></h3><div class="colbody">${items.slice(0, S.colLim[k] || 40).map(leadCard).join("") || `<div class="empty">Vazio</div>`}${items.length > (S.colLim[k] || 40) ? `<button class="btn sm ghost" style="width:100%" data-more="${k}">Mostrar mais (${items.length - (S.colLim[k] || 40)})</button>` : ""}</div></section>`;
     }).join("")}</div>`;
 }
@@ -574,6 +585,17 @@ binders.funil = () => {
     col.addEventListener("drop", (e) => { e.preventDefault(); col.classList.remove("over"); const id = e.dataTransfer.getData("text/plain"); if (id) setStatus(id, col.dataset.drop); });
   });
 };
+
+/* ================= LEADS DO SITE ================= */
+function vSite() {
+  const T = S.leads.filter(isSite), F = siteFila();
+  const resto = T.filter((l) => !siteEspera(l)).sort((a, b) => ts(b.created_at) - ts(a.created_at));
+  const lista = (L, vazio) => (L.length ? `<div class="sitegrid">${L.map(leadCard).join("")}</div>` : `<div class="empty">${vazio}</div>`);
+  return `<h1>🌐 Leads do site <span class="muted" style="font-size:18px">${T.length}</span></h1><p class="muted">Quem preencheu o formulário em my7assessoria.com.br. Lead quente: atenda em até 5 minutos.</p>
+  <h2 style="margin-top:14px">🔥 Esperando atendimento (${F.length})</h2>${lista(F, "Nenhum lead do site esperando. 👏")}
+  <h2 style="margin-top:18px">Em andamento (${resto.length})</h2>${lista(resto, "Ainda não há leads atendidos vindos do site.")}`;
+}
+binders.site = () => { document.querySelectorAll("[data-drag]").forEach((c) => c.addEventListener("keydown", (e) => { if (e.key === "Enter") openLead(c.dataset.lead); })); };
 
 /* ================= LISTA FRIA ================= */
 const WA_RULES = [
@@ -636,7 +658,7 @@ binders.leads = () => {
     el.addEventListener(k === "q" ? "input" : "change", () => { S.filters[k] = el.value; clearTimeout(tmr); tmr = setTimeout(render, k === "q" ? 90 : 0); });
   });
   $("#csv").onclick = () => {
-    const cols = ["created_at", "nome", "whatsapp", "cargo", "segmento", "faturamento", "instagram", "score", "classe", "status", "completo", "ultima_etapa", "origem", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "primeiro_contato_em", "notas"];
+    const cols = ["created_at", "nome", "whatsapp", "email", "empresa", "cargo", "segmento", "faturamento", "instagram", "score", "classe", "status", "completo", "ultima_etapa", "origem", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "primeiro_contato_em", "notas"];
     const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const rows = filteredLeads().map((l) => [...cols.map((c) => q(l[c])), q(profName(l.responsavel_id))].join(";"));
     const blob = new Blob(["﻿" + [[...cols, "responsavel"].join(";"), ...rows].join("\n")], { type: "text/csv;charset=utf-8" });
@@ -795,7 +817,7 @@ function renderDrawer() {
     <div class="sec"><h2>💬 Conversa no WhatsApp</h2><div id="d-wa" class="wachat">${S.waMsgs[l.id] ? "" : `<div class="tiny dim">Carregando…</div>`}</div>${waSendBox(l)}</div>
     <div class="sec"><h2>Anotações</h2><textarea id="d-notas" maxlength="5000" placeholder="Contexto do lead, dores, objeções…">${esc(l.notas || "")}</textarea><div class="tiny dim" id="d-nst">Salva automaticamente ao sair do campo.</div></div>
     <div class="sec"><h2>Histórico</h2>${acts.length ? `<ul class="tl">${acts.map(atvLi).join("")}</ul>` : `<div class="empty">Nenhuma ação registrada ainda.</div>`}</div>
-    <div class="sec"><h2>Respostas do quiz</h2><dl class="kv">${l.sdr_id ? `<dt>SDR</dt><dd>${esc(profName(l.sdr_id))}</dd>` : ""}${l.closer_id ? `<dt>Closer</dt><dd>${esc(profName(l.closer_id))}</dd>` : ""}${l.reuniao_em ? `<dt>Reunião</dt><dd>${esc(fmt(l.reuniao_em))} · <a href="${esc(gcalUrl(l, "", l.closer_id ? profName(l.closer_id) : ""))}" target="_blank" rel="noopener">📅 Google Agenda</a></dd>` : ""}${l.valor_fechado ? `<dt>Valor fechado</dt><dd><b>${esc(brl(l.valor_fechado))}</b></dd>` : ""}<dt>Cargo</dt><dd>${esc(l.cargo || "—")}</dd><dt>Segmento</dt><dd>${esc(l.segmento || "—")}</dd><dt>Faturamento</dt><dd>${esc(l.faturamento || "—")}</dd><dt>Instagram</dt><dd>${l.instagram ? "@" + esc(l.instagram) : "—"}</dd><dt>Chegou em</dt><dd>${fmt(l.created_at)}</dd><dt>1º contato</dt><dd>${l.primeiro_contato_em ? `${fmt(l.primeiro_contato_em)} (${dur(ts(l.primeiro_contato_em) - ts(l.created_at))} depois)` : "—"}</dd><dt>Botão clicado</dt><dd>${esc(l.origem || "—")}</dd><dt>UTM source</dt><dd>${esc(l.utm_source || "—")}</dd><dt>UTM medium</dt><dd>${esc(l.utm_medium || "—")}</dd><dt>UTM campaign</dt><dd>${esc(l.utm_campaign || "—")}</dd><dt>UTM content</dt><dd>${esc(l.utm_content || "—")}</dd><dt>UTM term</dt><dd>${esc(l.utm_term || "—")}</dd></dl></div>
+    <div class="sec"><h2>Respostas do quiz</h2><dl class="kv">${l.sdr_id ? `<dt>SDR</dt><dd>${esc(profName(l.sdr_id))}</dd>` : ""}${l.closer_id ? `<dt>Closer</dt><dd>${esc(profName(l.closer_id))}</dd>` : ""}${l.reuniao_em ? `<dt>Reunião</dt><dd>${esc(fmt(l.reuniao_em))} · <a href="${esc(gcalUrl(l, "", l.closer_id ? profName(l.closer_id) : ""))}" target="_blank" rel="noopener">📅 Google Agenda</a></dd>` : ""}${l.valor_fechado ? `<dt>Valor fechado</dt><dd><b>${esc(brl(l.valor_fechado))}</b></dd>` : ""}<dt>Cargo</dt><dd>${esc(l.cargo || "—")}</dd><dt>Segmento</dt><dd>${esc(l.segmento || "—")}</dd><dt>Faturamento</dt><dd>${esc(l.faturamento || "—")}</dd>${l.email ? `<dt>E-mail</dt><dd><a href="mailto:${esc(l.email)}">${esc(l.email)}</a></dd>` : ""}<dt>Instagram</dt><dd>${l.instagram ? "@" + esc(l.instagram) : "—"}</dd><dt>Chegou em</dt><dd>${fmt(l.created_at)}</dd><dt>1º contato</dt><dd>${l.primeiro_contato_em ? `${fmt(l.primeiro_contato_em)} (${dur(ts(l.primeiro_contato_em) - ts(l.created_at))} depois)` : "—"}</dd><dt>Botão clicado</dt><dd>${esc(l.origem || "—")}</dd><dt>UTM source</dt><dd>${esc(l.utm_source || "—")}</dd><dt>UTM medium</dt><dd>${esc(l.utm_medium || "—")}</dd><dt>UTM campaign</dt><dd>${esc(l.utm_campaign || "—")}</dd><dt>UTM content</dt><dd>${esc(l.utm_content || "—")}</dd><dt>UTM term</dt><dd>${esc(l.utm_term || "—")}</dd></dl></div>
   </div>`;
   const np = $("#drawer .pane"); if (np && paneY) np.scrollTop = paneY;
   $("#dx").onclick = closeLead; bindTips(); loadWa(l.id); bindWaSend(l); if (!S.waCont) loadWaCont();
@@ -925,6 +947,11 @@ function lembretes() {
   const agora = Date.now(); let mudou = false;
   for (const k of Object.keys(seen)) if (agora - seen[k] > 2 * 864e5) { delete seen[k]; mudou = true; }
   const marca = (chave) => { if (seen[chave]) return false; seen[chave] = agora; mudou = true; return true; };
+  // Lead do site parado: repete o alerta a cada 5 minutos (até 24h)
+  for (const l of siteFila()) {
+    const min = (agora - ts(l.created_at)) / 60e3;
+    if (min >= 5 && min < 1440 && marca(`${l.id}:site:${Math.floor(min / 5)}`)) notify(`🟢 Lead do site esperando: ${l.nome}`, `Sem atendimento há ${dur(agora - ts(l.created_at))}`);
+  }
   for (const l of S.leads) {
     const itens = [];
     if (l.ligacao_em && l.responsavel_id === S.me.id) itens.push(["ligação", "📞", l.ligacao_em]);
@@ -1260,6 +1287,12 @@ const FATS_Q = ["Até R$ 20 mil", "R$ 20 mil a R$ 50 mil", "R$ 50 mil a R$ 100 m
 function notifyWA(a) {
   notify(`💬 LEAD WHATSAPP`, a.lead_id ? `${a.nome_contato || "Um lead"} respondeu no WhatsApp — responda em até 5 min!` : a.telefone ? `${a.nome_contato || phoneFmt(a.telefone)} começou uma conversa — responda em até 5 min!` : `${a.quantidade} ${a.quantidade === 1 ? "nova conversa" : "novas conversas"} · ${a.campanha_nome || "anúncio"} — responda em até 5 min!`);
   setTimeout(beep, 450); setTimeout(beep, 900);
+}
+function siteBanner() {
+  const F = siteFila();
+  if (!F.length) return "";
+  const l = F[0], tarde = isLate(l);
+  return `<section class="card sitebar${tarde ? " tarde" : ""}"><span class="grow"><b>🟢 ${F.length === 1 ? "1 lead do SITE esperando atendimento" : F.length + " leads do SITE esperando atendimento"}</b><br><span class="small">${esc(l.nome)} · chegou há <span data-since="${ts(l.created_at)}">${dur(Date.now() - ts(l.created_at))}</span>${tarde ? " · ⚠️ passou dos 5 min" : ""}</span></span><button class="btn pri" data-lead="${esc(l.id)}">Atender agora</button></section>`;
 }
 function alertBanner() {
   const A = (S.alertas || []).filter((a) => a.status === "aberto" && (!a.lead_id || S.leads.some((l) => l.id === a.lead_id)));

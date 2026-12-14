@@ -296,3 +296,14 @@ a,button,.chip,.lc,[data-lead],select,summary,label{touch-action:manipulation}
   body.vfunil .col{height:100%;min-height:0}
   body.vfunil .colbody{height:auto;flex:1 1 auto;min-height:0;max-height:none}
 }
+
+/* Lead do site: contorno verde de prioridade */
+.lc.site,.lc.site:hover{border:2px solid #4ade80;box-shadow:0 0 0 3px rgba(74,222,128,.22)}
+.lc.site.late{border-color:#4ade80}
+.tag.site{background:#4ade80;color:#06120a;border:0;font-weight:800;letter-spacing:.02em}
+.badge.g{background:#22c55e;color:#06120a}
+.sitebar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:14px;border:2px solid #4ade80;background:#0d2416}
+.sitebar .grow{flex:1;min-width:200px}
+.sitebar.tarde{animation:pulse 1.6s infinite}
+.sitegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+@media (prefers-reduced-motion:reduce){.sitebar.tarde{animation:none}}
