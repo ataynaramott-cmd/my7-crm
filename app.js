@@ -195,7 +195,8 @@ function srcTags(l) {
   if (l.origem === "prospeccao" && isFixo(l.whatsapp)) h += `<span class="tag fixo">📞 FIXO · ligar</span>`;
   return h;
 }
-function quiet(n) { return n.origem === "prospeccao" || n.status === "lista_fria"; }
+// Sem aviso para lead cadastrado à mão no CRM (manual, via botão de WhatsApp, prospecção) ou da lista fria. Avisos de campanha (alertas), quiz e site continuam.
+function quiet(n) { return ["manual", "whatsapp", "prospeccao"].includes(n.origem) || n.status === "lista_fria"; }
 function subscribe() {
   if (rtChannel) sb.removeChannel(rtChannel);
   rtChannel = sb.channel("my7crm")
